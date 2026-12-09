@@ -1,72 +1,28 @@
-import 'package:eism/ui/Student/newsletter_screen/widgets/newsletter_model.dart';
-import 'package:eism/ui/widgets/glass/glass_widgets.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:eism/core/app_style.dart';
+import 'package:eism/ui/widgets/aurora/communication_components.dart';
+import 'newsletter_model.dart';
 
 class NewsletterTile extends StatelessWidget {
-  final Newsletter newsletter;
-  final VoidCallback onTap;
-
   const NewsletterTile({
     super.key,
     required this.newsletter,
     required this.onTap,
   });
-
+  final Newsletter newsletter;
+  final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20.r),
-        child: Padding(
-          padding: EdgeInsets.all(16.w),
-          child: Row(
-            children: [
-              Container(
-                width: 50.w,
-                height: 50.h,
-                decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12.r),
-                ),
-                child: Icon(
-                  Icons.newspaper_outlined,
-                  color: Colors.orange,
-                  size: 28.sp,
-                ),
-              ),
-              SizedBox(width: 16.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      newsletter.title,
-                      style: TextStyle(
-                        fontSize: 15.sp,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                color: AppStyle.primaryBlue.withValues(alpha: 0.5),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CommunicationEntry(
+    title: newsletter.title,
+    metadata: newsletter.title == newsletter.date
+        ? 'communication.school_publication'.tr()
+        : newsletter.date,
+    icon: Icons.description_outlined,
+    actionLabel:
+        (newsletter.pdfUrl.isEmpty
+                ? 'communication.document_unavailable'
+                : 'communication.open_document')
+            .tr(),
+    onTap: newsletter.pdfUrl.isEmpty ? null : onTap,
+  );
 }

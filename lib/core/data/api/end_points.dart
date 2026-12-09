@@ -38,4 +38,9 @@ class EndPoints {
   static const String updateStudentMessageRead = 'std/updateStdMSGNEW';
   static const String studentBookPrepare = 'std/stdBookPrepareNew';
   static const String studentBookSend = 'std/stdBookSendNew';
+
+  // Notifications
+  static const String notificationCenter = 'GETNotification';
+  static const String readOneNotification = 'ReadNotification';
+  static const String readAllNotifications = 'ReadAllNotification';
 }

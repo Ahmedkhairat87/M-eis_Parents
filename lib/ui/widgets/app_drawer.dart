@@ -1,91 +1,21 @@
 import 'package:eism/core/providers/parent_provider.dart';
-import 'package:eism/core/providers/theme_provider.dart';
-import 'package:eism/core/theme/liquid_glass_theme.dart';
-import 'package:eism/ui/widgets/glass/glass_dialogs.dart';
-import 'package:provider/provider.dart';
 import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/ui/widgets/glass/glass_container.dart';
-import 'package:eism/ui/widgets/glass/glass_widgets.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:eism/ui/login_screen/login_screen.dart';
 import 'package:eism/ui/setting_screen/setting.dart';
 import 'package:eism/ui/main_navigation_screen.dart';
+import 'package:eism/core/services/push_notification_router.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:eism/core/app_style.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/theme/aurora_theme.dart';
 
 enum DrawerContext { parent, student }
 
 class AppDrawer extends StatelessWidget {
+  const AppDrawer({super.key, this.contextRole = DrawerContext.parent});
   final DrawerContext contextRole;
-  
-  const AppDrawer({
-    super.key, 
-    this.contextRole = DrawerContext.parent,
-  });
-
-  void _showLogoutDialog(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    showAppDialog(
-      context: context,
-      child: Padding(
-        padding: EdgeInsets.all(24.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              AppStrings.logout.tr(), 
-              style: TextStyle(
-                fontWeight: FontWeight.bold, 
-                fontSize: 18.sp,
-                color: isDarkMode ? Colors.white : AppStyle.primaryDarkBlue,
-              )
-            ),
-            SizedBox(height: 16.h),
-            Text(
-              AppStrings.logoutConfirm.tr(), 
-              style: TextStyle(
-                fontSize: 14.sp,
-                color: isDarkMode ? Colors.white70 : AppStyle.primaryBlue.withValues(alpha: 0.7),
-              )
-            ),
-            SizedBox(height: 24.h),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context), 
-                  child: Text(
-                    AppStrings.cancel.tr(), 
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      color: isDarkMode ? AppStyle.darkPrimaryBlue : AppStyle.primaryBlue,
-                    )
-                  )
-                ),
-                TextButton(
-                  onPressed: () async {
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.remove('auth_token');
-                    if (context.mounted) {
-                      Navigator.pushNamedAndRemoveUntil(context, LoginScreen.routeName, (route) => false);
-                    }
-                  },
-                  child: Text(
-                    AppStrings.logout.tr(), 
-                    style: TextStyle(color: Colors.red, fontSize: 14.sp, fontWeight: FontWeight.bold)
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _sendEmail(BuildContext context, String email) async {
     final Uri emailLaunchUri = Uri.parse('mailto:$email');
     try {
@@ -113,193 +43,330 @@ class AppDrawer extends StatelessWidget {
     }
   }
 
-  void _showContactUsNotice(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    showAppDialog(
-      context: context,
-      child: Padding(
-        padding: EdgeInsets.all(24.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.orangeAccent, size: 24.sp),
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Text(
-                    AppStrings.contactNoticeTitle.tr(),
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16.sp,
-                      color: isDarkMode ? Colors.white : AppStyle.primaryDarkBlue,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 16.h),
-            Text(
-              AppStrings.contactNoticePoints.tr(),
-              style: TextStyle(
-                fontSize: 13.sp,
-                height: 1.5,
-                color: isDarkMode ? Colors.white70 : AppStyle.primaryBlue.withValues(alpha: 0.8),
-              ),
-            ),
-            SizedBox(height: 24.h),
-            AppButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _sendEmail(context, 'contact@m-eis.com');
-              },
-              color: AppStyle.primaryBlue,
-              width: double.infinity,
-              child: Text(
-                AppStrings.proceed.tr(),
-                style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-            ),
-          ],
+  void _showLogoutDialog(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      scrollable: true,
+      title: Text(AppStrings.logout.tr()),
+      content: Text(AppStrings.logoutConfirm.tr()),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: Text(AppStrings.cancel.tr()),
         ),
-      ),
-    );
-  }
-
+        TextButton(
+          onPressed: () async {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.remove('auth_token');
+            await prefs.remove('saved_username');
+            await prefs.remove('saved_password');
+            if (dialog.mounted) {
+              Navigator.pushNamedAndRemoveUntil(
+                dialog,
+                LoginScreen.routeName,
+                (route) => false,
+              );
+            }
+            PushNotificationRouter.instance.onLogout();
+          },
+          child: Text(AppStrings.logout.tr()),
+        ),
+      ],
+    ),
+  );
+  void _showContactUsNotice(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      scrollable: true,
+      title: Text(AppStrings.contactNoticeTitle.tr()),
+      content: Text(AppStrings.contactNoticePoints.tr()),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(dialog);
+            _sendEmail(context, 'contact@m-eis.com');
+          },
+          child: Text(AppStrings.proceed.tr()),
+        ),
+      ],
+    ),
+  );
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final parentProvider = Provider.of<ParentProvider>(context);
-    final glassTheme = Theme.of(context).extension<LiquidGlassTheme>() ?? 
-                       themeProvider.glassTheme;
-    final isDarkMode = themeProvider.isDarkMode;
-    final isArabic = context.locale.languageCode == 'ar';
-
-    final textColor = isDarkMode ? Colors.white : AppStyle.primaryDarkBlue;
-    final subTextColor = isDarkMode ? Colors.white70 : AppStyle.primaryBlue.withValues(alpha: 0.7);
-    final iconColor = isDarkMode ? Colors.white70 : AppStyle.primaryBlue;
-    final dividerColor = isDarkMode ? Colors.white24 : AppStyle.primaryBlue.withValues(alpha: 0.1);
-
-    final parentName = isArabic 
-        ? (parentProvider.parentData?.fatherFullnameA ?? '') 
-        : (parentProvider.parentData?.fatherFullname ?? '');
+    final parent = context.watch<ParentProvider>().parentData;
+    final name = context.locale.languageCode == 'ar'
+        ? parent?.fatherFullnameA
+        : parent?.fatherFullname;
+    final d = AuroraDesign.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final role = contextRole == DrawerContext.parent
+        ? AppStrings.parentHome.tr()
+        : AppStrings.studentDashboard.tr();
+    final menuItems = <Widget>[
+      if (contextRole == DrawerContext.student)
+        _tile(
+          context,
+          Icons.home_work_outlined,
+          AppStrings.returnToParent.tr(),
+          () {
+            Navigator.pop(context);
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              MainNavigationScreen.routeName,
+              (route) => false,
+            );
+          },
+          accent: const Color(0xFF2B7AC9),
+        ),
+      _tile(
+        context,
+        Icons.settings_outlined,
+        AppStrings.settings.tr(),
+        () {
+          Navigator.pop(context);
+          Navigator.pushNamed(context, SettingScreen.routeName);
+        },
+        accent: colors.primary,
+      ),
+      _tile(
+        context,
+        Icons.support_agent_outlined,
+        AppStrings.appSupport.tr(),
+        () => _sendEmail(context, 'app@m-eis.com'),
+        accent: const Color(0xFF0D9488),
+      ),
+      _tile(
+        context,
+        Icons.contact_mail_outlined,
+        AppStrings.contactUs.tr(),
+        () => _showContactUsNotice(context),
+        accent: const Color(0xFF4F46E5),
+      ),
+    ];
 
     return Drawer(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: Container(
-        margin: EdgeInsets.fromLTRB(8.w, 60.h, 0, 100.h),
-        child: GlassContainer(
-          borderRadius: BorderRadius.circular(glassTheme.cornerRadius.r),
-          border: Border.all(color: dividerColor, width: 0.5),
+      width: MediaQuery.sizeOf(context).width.clamp(0, 320),
+      backgroundColor: d.canvas,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: EdgeInsets.fromLTRB(16.w, 40.h, 16.w, 20.h),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 30.r,
-                      backgroundColor: dividerColor,
-                      child: Icon(Icons.person, size: 40.sp, color: textColor),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(d.radius),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                      colors: [
+                        d.hero,
+                        Color.lerp(d.hero, d.accent, 0.38)!,
+                      ],
                     ),
-                    SizedBox(width: 16.w),
-                    Expanded(
+                    boxShadow: [
+                      BoxShadow(
+                        color: d.hero.withValues(alpha: 0.18),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Stack(
+                    children: [
+                      PositionedDirectional(
+                        end: -20,
+                        top: -22,
+                        child: Container(
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Image.asset(
+                                'assets/images/logo.png',
+                                width: 34,
+                                height: 34,
+                                semanticLabel: 'app_title'.tr(),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Semantics(
+                                    header: true,
+                                    child: Text(
+                                      role,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleSmall?.copyWith(
+                                        color: d.onHero,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  if (name != null && name.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall?.copyWith(
+                                        color: d.onHero.withValues(alpha: 0.88),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    Material(
+                      color: colors.surface,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(d.radius),
+                        side: BorderSide(
+                          color: colors.outlineVariant.withValues(alpha: 0.45),
+                        ),
+                      ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            contextRole == DrawerContext.parent 
-                              ? AppStrings.parentHome.tr() 
-                              : AppStrings.studentDashboard.tr(),
-                            style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 18.sp),
-                          ),
-                          Text(
-                            parentName.isNotEmpty ? parentName : 'Parent', 
-                            style: TextStyle(color: subTextColor, fontSize: 12.sp)
-                          ),
+                          for (var i = 0; i < menuItems.length; i++) ...[
+                            if (i > 0)
+                              Divider(
+                                height: 1,
+                                indent: 52,
+                                color: colors.outlineVariant.withValues(
+                                  alpha: 0.35,
+                                ),
+                              ),
+                            menuItems[i],
+                          ],
                         ],
                       ),
                     ),
                   ],
                 ),
               ),
-            
-            Divider(color: dividerColor),
-            
-            if (contextRole == DrawerContext.student)
-              _buildDrawerTile(
-                icon: Icons.home_work_rounded,
-                title: AppStrings.returnToParent.tr(),
-                color: Colors.greenAccent,
-                textColor: textColor,
-                iconColor: iconColor,
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamedAndRemoveUntil(context, MainNavigationScreen.routeName, (route) => false);
-                },
+              const SizedBox(height: 12),
+              Material(
+                color: colors.error.withValues(alpha: 0.1),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: colors.error.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _showLogoutDialog(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: colors.error,
+                          ),
+                          child: const Icon(
+                            Icons.logout_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            AppStrings.logout.tr(),
+                            style: text.bodyMedium?.copyWith(
+                              color: colors.error,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.error,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-
-            _buildDrawerTile(
-              icon: Icons.settings_outlined,
-              title: AppStrings.settings.tr(),
-              textColor: textColor,
-              iconColor: iconColor,
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushNamed(context, SettingScreen.routeName);
-              },
-            ),
-            _buildDrawerTile(
-              icon: Icons.support_agent_outlined,
-              title: AppStrings.appSupport.tr(),
-              textColor: textColor,
-              iconColor: iconColor,
-              onTap: () => _sendEmail(context, 'app@m-eis.com'),
-            ),
-            _buildDrawerTile(
-              icon: Icons.contact_mail_outlined,
-              title: AppStrings.contactUs.tr(),
-              textColor: textColor,
-              iconColor: iconColor,
-              onTap: () => _showContactUsNotice(context),
-            ),
-            
-            const Spacer(),
-            Divider(color: dividerColor),
-
-            _buildDrawerTile(
-              icon: Icons.logout,
-              title: AppStrings.logout.tr(),
-              color: Colors.redAccent,
-              textColor: textColor,
-              iconColor: iconColor,
-              onTap: () => _showLogoutDialog(context),
-            ),
-            SizedBox(height: 40.h),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
-  Widget _buildDrawerTile({
-    required IconData icon, 
-    required String title, 
-    String? subtitle, 
-    VoidCallback? onTap,
-    Color? color,
-    required Color textColor,
-    required Color iconColor,
-    Color? subTextColor,
-  }) {
-    return ListTile(
-      leading: Icon(icon, color: color ?? iconColor, size: 24.sp),
-      title: Text(title, style: TextStyle(color: textColor, fontWeight: FontWeight.w500, fontSize: 14.sp)),
-      subtitle: subtitle != null ? Text(subtitle, style: TextStyle(color: subTextColor ?? textColor.withValues(alpha: 0.6), fontSize: 11.sp)) : null,
-      onTap: onTap,
-    );
-  }
+  Widget _tile(
+    BuildContext context,
+    IconData icon,
+    String title,
+    VoidCallback onTap, {
+    required Color accent,
+  }) => ListTile(
+    dense: true,
+    visualDensity: VisualDensity.compact,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+    leading: Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: accent.withValues(alpha: 0.12),
+      ),
+      child: Icon(icon, size: 17, color: accent),
+    ),
+    title: Text(
+      title,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    trailing: Icon(
+      Icons.chevron_right_rounded,
+      size: 18,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+    onTap: onTap,
+  );
 }

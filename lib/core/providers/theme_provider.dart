@@ -1,9 +1,11 @@
 import 'package:eism/core/liquid_glass_config.dart';
+import 'package:eism/core/theme/aurora_theme.dart';
 import 'package:eism/core/theme/liquid_glass_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ThemeProvider extends ChangeNotifier {
+  static const String visualThemeKey = 'aurora_visual_theme';
   static const String _themeKey = 'theme_mode';
   static const String _frostKey = 'ethereal_frost';
   static const String _blurKey = 'ethereal_blur';
@@ -11,7 +13,52 @@ class ThemeProvider extends ChangeNotifier {
   static const String _fidelityKey = 'ethereal_fidelity';
   static const String _animationSpeedKey = 'ethereal_animation_speed';
   static const String _breathingScaleKey = 'ethereal_breathing_scale';
-  
+
+  AuroraVisualTheme _visualTheme = AuroraVisualTheme.signature;
+  AuroraVisualTheme get visualTheme => _visualTheme;
+  late final Future<void> initialized;
+  Future<void> _writes = Future.value();
+  bool _disposed = false;
+  int _modeRevision = 0, _visualRevision = 0, _glassRevision = 0;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Serialize preference writes so rapid switching persists the last choice.
+  Future<void> _persist(Future<void> Function(SharedPreferences) write) {
+    final next = _writes.then((_) async {
+      await initialized;
+      await write(await SharedPreferences.getInstance());
+    });
+    _writes = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<void> setVisualTheme(AuroraVisualTheme value) {
+    ++_visualRevision;
+    _visualTheme = value;
+    _notify();
+    return _persist((prefs) async {
+      if (!await prefs.setString(visualThemeKey, value.name)) {
+        throw StateError('Unable to persist visual theme');
+      }
+    });
+  }
+
+  /// Reset the two Aurora axes only; legacy optical preferences are retained.
+  Future<void> restoreDefaultAppearance() async {
+    final visual = setVisualTheme(AuroraVisualTheme.signature);
+    final mode = setThemeMode(ThemeMode.system);
+    await Future.wait([visual, mode]);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   ThemeMode _themeMode = ThemeMode.system;
   LiquidGlassConfig _glassConfig = const LiquidGlassConfig();
 
@@ -41,61 +88,83 @@ class ThemeProvider extends ChangeNotifier {
   }
 
   ThemeProvider() {
-    _loadTheme();
+    initialized = _loadTheme();
   }
 
   Future<void> _loadTheme() async {
     final prefs = await SharedPreferences.getInstance();
-    
-    final themeIndex = prefs.getInt(_themeKey);
-    if (themeIndex != null) {
+
+    final themeIndex = prefs.get(_themeKey);
+    if (_modeRevision == 0 &&
+        themeIndex is int &&
+        themeIndex >= 0 &&
+        themeIndex < ThemeMode.values.length) {
       _themeMode = ThemeMode.values[themeIndex];
     }
+    if (_visualRevision == 0) {
+      _visualTheme = AuroraVisualTheme.parse(prefs.get(visualThemeKey));
+    }
 
-    final frost = prefs.getDouble(_frostKey);
-    final blur = prefs.getDouble(_blurKey);
-    final enabled = prefs.getBool(_enabledKey);
-    final fidelityIndex = prefs.getInt(_fidelityKey);
-    final animationSpeed = prefs.getDouble(_animationSpeedKey);
-    final breathingScale = prefs.getDouble(_breathingScaleKey);
-    
-    if (frost != null || blur != null || enabled != null || fidelityIndex != null || animationSpeed != null || breathingScale != null) {
+    double? number(String key) {
+      final value = prefs.get(key);
+      return value is num && value.isFinite ? value.toDouble() : null;
+    }
+
+    final frost = number(_frostKey);
+    final blur = number(_blurKey);
+    final enabled = prefs.get(_enabledKey);
+    final fidelityIndex = prefs.get(_fidelityKey);
+    final animationSpeed = number(_animationSpeedKey);
+    final breathingScale = number(_breathingScaleKey);
+
+    if (_glassRevision == 0) {
       _glassConfig = _glassConfig.copyWith(
         frostAmount: frost,
         blurIntensity: blur,
-        isEnabled: enabled,
-        fidelity: fidelityIndex != null ? LiquidFidelity.values[fidelityIndex] : null,
+        isEnabled: enabled is bool ? enabled : null,
+        fidelity:
+            fidelityIndex is int &&
+                fidelityIndex >= 0 &&
+                fidelityIndex < LiquidFidelity.values.length
+            ? LiquidFidelity.values[fidelityIndex]
+            : null,
         animationSpeed: animationSpeed,
         breathingScale: breathingScale,
       );
     }
-    
-    notifyListeners();
+
+    _notify();
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
+  Future<void> setThemeMode(ThemeMode mode) {
+    ++_modeRevision;
     _themeMode = mode;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_themeKey, mode.index);
+    _notify();
+    return _persist((prefs) async {
+      if (!await prefs.setInt(_themeKey, mode.index)) {
+        throw StateError('Unable to persist appearance');
+      }
+    });
   }
 
-  void updateGlassConfig(LiquidGlassConfig config) async {
+  Future<void> updateGlassConfig(LiquidGlassConfig config) {
+    ++_glassRevision;
     _glassConfig = config;
-    notifyListeners();
-    
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_frostKey, config.frostAmount);
-    await prefs.setDouble(_blurKey, config.blurIntensity);
-    await prefs.setBool(_enabledKey, config.isEnabled);
-    await prefs.setInt(_fidelityKey, config.fidelity.index);
-    await prefs.setDouble(_animationSpeedKey, config.animationSpeed);
-    await prefs.setDouble(_breathingScaleKey, config.breathingScale);
+    _notify();
+    return _persist((prefs) async {
+      await prefs.setDouble(_frostKey, config.frostAmount);
+      await prefs.setDouble(_blurKey, config.blurIntensity);
+      await prefs.setBool(_enabledKey, config.isEnabled);
+      await prefs.setInt(_fidelityKey, config.fidelity.index);
+      await prefs.setDouble(_animationSpeedKey, config.animationSpeed);
+      await prefs.setDouble(_breathingScaleKey, config.breathingScale);
+    });
   }
 
   bool get isDarkMode {
     if (_themeMode == ThemeMode.system) {
-      return WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+      return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
     }
     return _themeMode == ThemeMode.dark;
   }

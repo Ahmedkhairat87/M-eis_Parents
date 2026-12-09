@@ -1,573 +1,417 @@
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_scaffold.dart';
-import 'package:eism/ui/profile_screen/widgets/language_selection_section.dart';
-import 'package:eism/ui/profile_screen/widgets/profile_card.dart';
-import 'package:eism/ui/profile_screen/widgets/profile_dropdown.dart';
-import 'package:eism/ui/profile_screen/widgets/profile_text_field.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:eism/ui/widgets/app_drawer.dart';
+import 'package:provider/provider.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../core/app_style.dart';
 import '../../core/data/api/api_client.dart';
-import '../../core/data/models/job_domain_model.dart';
-import '../../core/data/models/parent_status_model.dart';
 import '../../core/data/repositories/parent_repository.dart';
+import '../../core/providers/student_provider.dart';
 import '../../core/managers/strings_manager.dart';
+import '../widgets/app_drawer.dart';
+import '../widgets/aurora/account_components.dart';
+import '../widgets/aurora/aurora_components.dart';
+import '../widgets/aurora/aurora_layout.dart';
+import 'profile_editor.dart';
+import 'widgets/profile_text_field.dart';
+import 'widgets/profile_dropdown.dart';
+import 'widgets/profile_card.dart';
+import 'widgets/language_selection_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   static const routeName = '/ProfileScreen';
   final ParentRepository? parentRepository;
   const ProfileScreen({super.key, this.parentRepository});
-
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
-  // ... (keeping existing controllers and state)
+class _ProfileScreenState extends State<ProfileScreen>
+    with SingleTickerProviderStateMixin {
+  late final ParentRepository _repository;
+  late final ProfileEditor _editor;
+  late final StudentProvider _students;
+  late final TabController _tabs;
   final _formKey = GlobalKey<FormState>();
-  late final ParentRepository _parentRepository;
-  bool _isLoading = true;
-  bool _isArabic = false;
-
-  // Father's Controllers
-  final _fatherNameController = TextEditingController(); 
-  final _fatherTutorController = TextEditingController();
-  final _fatherAddressController = TextEditingController();
-  final _fatherEmailController = TextEditingController();
-  final _fatherHomeTelController = TextEditingController();
-  final _fatherCellularController = TextEditingController();
-  final _fatherProfessionController = TextEditingController();
-  final _fatherCompanyController = TextEditingController();
-  final _fatherWorkplaceController = TextEditingController();
-  final _fatherSchoolController = TextEditingController();
-  final _fatherDiplomaController = TextEditingController();
-  final _fatherOtherLangController = TextEditingController();
-
-  // Mother's Controllers
-  final _motherNameController = TextEditingController(); 
-  final _motherTutorController = TextEditingController();
-  final _motherAddressController = TextEditingController();
-  final _motherEmailController = TextEditingController();
-  final _motherHomeTelController = TextEditingController();
-  final _motherCellularController = TextEditingController();
-  final _motherProfessionController = TextEditingController();
-  final _motherCompanyController = TextEditingController();
-  final _motherWorkplaceController = TextEditingController();
-  final _motherSchoolController = TextEditingController();
-  final _motherDiplomaController = TextEditingController();
-  final _motherOtherLangController = TextEditingController();
-
-  // Emergency Controllers
-  final _emergencyEmailController = TextEditingController();
-  final _emergencyCellularController = TextEditingController();
-  final _contact1NameController = TextEditingController();
-  final _contact1RelationController = TextEditingController();
-  final _contact1HomeTelController = TextEditingController();
-  final _contact1MobileController = TextEditingController();
-  final _contact2NameController = TextEditingController();
-  final _contact2RelationController = TextEditingController();
-  final _contact2HomeTelController = TextEditingController();
-  final _contact2MobileController = TextEditingController();
-
-  String? _fatherAreaOfWork;
-  String? _motherAreaOfWork;
-  String? _familySituation;
-
-  List<String> _jobDomains = [];
-  List<JobDomainModel> _jobDomainModels = [];
-  List<String> _parentStatuses = [];
-  List<ParentStatusModel> _parentStatusModels = [];
-
-  String _localizeStatus(String? statusName) {
-    if (statusName == null) return '';
-    final key = statusName.toLowerCase().replaceAll(' ', '_');
-    final localized = key.tr();
-    return localized == key ? statusName : localized;
-  }
-
-  final List<String> _situationsKeys = [
-    AppStrings.married,
-    AppStrings.separated,
-    AppStrings.divorced,
-    AppStrings.deceasedFather,
-    AppStrings.deceasedMother
-  ];
-
-  Map<String, bool> _fatherLanguages = {};
-  Map<String, bool> _motherLanguages = {};
-  final List<String> _defaultLanguages = ['Arabic', 'English', 'French'];
-
+  final _scrolls = List.generate(4, (_) => ScrollController());
   @override
   void initState() {
     super.initState();
-    _parentRepository = widget.parentRepository ?? ParentRepository(ApiClient());
-    _loadProfileData();
+    _repository = widget.parentRepository ?? ParentRepository(ApiClient());
+    _editor = ProfileEditor(
+      _repository,
+      fixtureReadOnly: widget.parentRepository != null,
+    )..addListener(_changed);
+    _students = context.read<StudentProvider>()
+      ..addListener(_editor.ownershipChanged);
+    _tabs = TabController(length: 4, vsync: this);
+    _editor.load();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _isArabic = context.locale.languageCode == 'ar';
-  }
-
-  Future<void> _loadProfileData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-      
-      final domains = await _parentRepository.getJobDomains(token);
-      final List<String> domainList = domains
-          .map((d) => _isArabic ? (d.jobdomain ?? '') : (d.jobdomainEn ?? ''))
-          .where((s) => s.isNotEmpty)
-          .toList();
-
-      final statuses = await _parentRepository.getParentStatuses(token);
-      final List<String> statusList = statuses
-          .map((s) => _localizeStatus(s.parentStatus))
-          .where((s) => s.isNotEmpty)
-          .toList();
-      final List<String> finalStatusList = statusList.isNotEmpty
-          ? statusList
-          : _situationsKeys.map((k) => k.tr()).toList();
-      
-      final langs = await _parentRepository.getParentLanguages(token);
-      final List<String> langList = langs
-          .map((l) => l.parentLang?.trim())
-          .whereType<String>()
-          .where((s) => s.isNotEmpty)
-          .toSet()
-          .toList();
-      final List<String> finalLangList = langList.isNotEmpty ? langList : _defaultLanguages;
-
-      final data = await _parentRepository.getParentProfile(token);
-      
-      if (mounted) {
-        setState(() {
-          _jobDomainModels = domains;
-          _jobDomains = domainList;
-          _parentStatusModels = statuses;
-          _parentStatuses = finalStatusList;
-
-          _fatherLanguages = {for (var lang in finalLangList) lang: false};
-          _motherLanguages = {for (var lang in finalLangList) lang: false};
-
-          if (data != null) {
-            _fatherNameController.text = data.fatherFullname ?? '';
-            _fatherTutorController.text = data.fatherTuteur ?? '';
-            _fatherAddressController.text = data.fatherAddress ?? '';
-            _fatherEmailController.text = data.fatherEmail ?? '';
-            _fatherHomeTelController.text = data.fatherHometel?.toString() ?? '';
-            _fatherCellularController.text = data.fatherMobile?.toString() ?? '';
-            _fatherProfessionController.text = data.fatherProfession ?? '';
-            _fatherCompanyController.text = data.fatherCompany ?? '';
-            _fatherWorkplaceController.text = data.fatherWorkplace ?? '';
-            _fatherSchoolController.text = data.fatherSchool ?? '';
-            _fatherDiplomaController.text = data.fatherDiplome ?? '';
-            _fatherOtherLangController.text = data.fatherAutreslang ?? '';
-            
-            final fatherDomainModel = domains.firstWhere(
-              (d) => d.serno?.toString() == data.fatherDomain?.toString() ||
-                     d.jobdomain == data.fatherDomain?.toString() ||
-                     d.jobdomainEn == data.fatherDomain?.toString(),
-              orElse: () => JobDomainModel(),
-            );
-            _fatherAreaOfWork = fatherDomainModel.serno != null
-                ? (_isArabic ? fatherDomainModel.jobdomain : fatherDomainModel.jobdomainEn)
-                : null;
-
-            final List<String> loadedLangs = [
-              if (data.father1lang != null && data.father1lang!.trim().isNotEmpty) data.father1lang!.trim(),
-              if (data.father2lang != null && data.father2lang!.trim().isNotEmpty) data.father2lang!.trim(),
-              if (data.father3lang != null && data.father3lang!.trim().isNotEmpty) data.father3lang!.trim(),
-              if (data.mother1lang != null && data.mother1lang!.trim().isNotEmpty) data.mother1lang!.trim(),
-              if (data.mother2lang != null && data.mother2lang!.trim().isNotEmpty) data.mother2lang!.trim(),
-              if (data.mother3lang != null && data.mother3lang!.trim().isNotEmpty) data.mother3lang!.trim(),
-            ];
-            for (var lang in loadedLangs) {
-              _fatherLanguages[lang] = false;
-              _motherLanguages[lang] = false;
-            }
-
-            for (var lang in _fatherLanguages.keys) {
-              _fatherLanguages[lang] = 
-                  data.father1lang?.trim() == lang || 
-                  data.father2lang?.trim() == lang || 
-                  data.father3lang?.trim() == lang;
-            }
-
-            _motherNameController.text = data.motherFullname ?? '';
-            _motherTutorController.text = data.motherTuteur ?? '';
-            _motherAddressController.text = data.motherAddress ?? '';
-            _motherEmailController.text = data.motherEmail ?? '';
-            _motherHomeTelController.text = data.motherHometel?.toString() ?? '';
-            _motherCellularController.text = data.motherMobile?.toString() ?? '';
-            _motherProfessionController.text = data.motherProfession ?? '';
-            _motherCompanyController.text = data.motherCompany ?? '';
-            _motherWorkplaceController.text = data.motherWorkplace ?? '';
-            _motherSchoolController.text = data.motherSchool ?? '';
-            _motherDiplomaController.text = data.motherDiplome ?? '';
-            _motherOtherLangController.text = data.motherAutreslang ?? '';
-
-            final motherDomainModel = domains.firstWhere(
-              (d) => d.serno?.toString() == data.motherDomain?.toString() ||
-                     d.jobdomain == data.motherDomain?.toString() ||
-                     d.jobdomainEn == data.motherDomain?.toString(),
-              orElse: () => JobDomainModel(),
-            );
-            _motherAreaOfWork = motherDomainModel.serno != null
-                ? (_isArabic ? motherDomainModel.jobdomain : motherDomainModel.jobdomainEn)
-                : null;
-
-            for (var lang in _motherLanguages.keys) {
-              _motherLanguages[lang] = 
-                  data.mother1lang?.trim() == lang || 
-                  data.mother2lang?.trim() == lang || 
-                  data.mother3lang?.trim() == lang;
-            }
-
-            final statusModel = statuses.firstWhere(
-              (s) => s.serNo?.toString() == data.familySituation?.toString() ||
-                     s.serNo?.toString() == data.parentStatus?.toString() ||
-                     s.serNo?.toString() == data.parentstatus?.toString() ||
-                     s.parentStatus?.toLowerCase() == data.familySituation?.toString().toLowerCase() ||
-                     s.parentStatus?.toLowerCase() == data.parentStatus?.toString().toLowerCase() ||
-                     s.parentStatus?.toLowerCase() == data.parentstatus?.toString().toLowerCase(),
-              orElse: () => ParentStatusModel(),
-            );
-            _familySituation = statusModel.serNo != null
-                ? _localizeStatus(statusModel.parentStatus)
-                : (data.familySituation != null
-                    ? _localizeStatus(data.familySituation.toString())
-                    : (data.parentStatus != null
-                        ? _localizeStatus(data.parentStatus.toString())
-                        : (data.parentstatus != null
-                            ? _localizeStatus(data.parentstatus.toString())
-                            : null)));
-            if (_familySituation != null && !_parentStatuses.contains(_familySituation)) {
-              _parentStatuses.add(_familySituation!);
-            }
-
-            _contact1NameController.text = data.urgentName1 ?? '';
-            _contact1RelationController.text = data.urgentRelation1 ?? '';
-            _contact1HomeTelController.text = data.urgentTel1?.toString() ?? '';
-            _contact1MobileController.text = data.urgentMobile1?.toString() ?? '';
-            
-            _contact2NameController.text = data.urgentName2 ?? '';
-            _contact2RelationController.text = data.urgentRelation2 ?? '';
-            _contact2HomeTelController.text = data.urgentTel2?.toString() ?? '';
-            _contact2MobileController.text = data.urgentMobile2?.toString() ?? '';
-
-            _emergencyEmailController.text = data.fatherEmail ?? ''; 
-            _emergencyCellularController.text = data.fatherMobile?.toString() ?? '';
-          }
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading profile: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> _saveProfileData() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-
-      final selectedFatherDomain = _jobDomainModels.firstWhere(
-        (d) => (_isArabic ? d.jobdomain : d.jobdomainEn) == _fatherAreaOfWork,
-        orElse: () => JobDomainModel(),
-      );
-      final selectedMotherDomain = _jobDomainModels.firstWhere(
-        (d) => (_isArabic ? d.jobdomain : d.jobdomainEn) == _motherAreaOfWork,
-        orElse: () => JobDomainModel(),
-      );
-
-      final selectedStatusModel = _parentStatusModels.firstWhere(
-        (s) => _localizeStatus(s.parentStatus) == _familySituation,
-        orElse: () => ParentStatusModel(),
-      );
-
-      final cleanFamilySituation = (_familySituation == null || _familySituation == 'null') ? '0' : _familySituation!;
-      final fatherLangs = _fatherLanguages.entries.where((e) => e.value).map((e) => e.key).toList();
-      final motherLangs = _motherLanguages.entries.where((e) => e.value).map((e) => e.key).toList();
-
-      final generalSuccess = await _parentRepository.updateGeneralInfo(
-        token: token,
-        fatherTuteur: _fatherTutorController.text,
-        fatherAddress: _fatherAddressController.text,
-        motherTuteur: _motherTutorController.text,
-        motherAddress: _motherAddressController.text,
-        parentStatus: selectedStatusModel.serNo?.toString() ?? cleanFamilySituation,
-      );
-
-      final contactSuccess = await _parentRepository.updateContactInfo(
-        token: token,
-        fatherEmail: _fatherEmailController.text,
-        fatherHomeTel: _fatherHomeTelController.text,
-        fatherMobile: _fatherCellularController.text,
-        motherEmail: _motherEmailController.text,
-        motherHomeTel: _motherHomeTelController.text,
-        motherMobile: _motherCellularController.text,
-      );
-
-      final workSuccess = await _parentRepository.updateWorkInfo(
-        token: token,
-        fatherProfession: _fatherProfessionController.text,
-        fatherCompany: _fatherCompanyController.text,
-        fatherWorkplace: _fatherWorkplaceController.text,
-        fatherDomain: selectedFatherDomain.serno ?? 0,
-        motherProfession: _motherProfessionController.text,
-        motherCompany: _motherCompanyController.text,
-        motherWorkplace: _motherWorkplaceController.text,
-        motherDomain: selectedMotherDomain.serno ?? 0,
-      );
-
-      final educationSuccess = await _parentRepository.updateEducationInfo(
-        token: token,
-        fatherSchool: _fatherSchoolController.text,
-        fatherDiplome: _fatherDiplomaController.text,
-        father1lang: fatherLangs.isNotEmpty ? fatherLangs[0] : '',
-        father2lang: fatherLangs.length > 1 ? fatherLangs[1] : '',
-        father3lang: fatherLangs.length > 2 ? fatherLangs[2] : '',
-        fatherAutreslang: _fatherOtherLangController.text,
-        motherSchool: _motherSchoolController.text,
-        motherDiplome: _motherDiplomaController.text,
-        mother1lang: motherLangs.isNotEmpty ? motherLangs[0] : '',
-        mother2lang: motherLangs.length > 1 ? motherLangs[1] : '',
-        mother3lang: motherLangs.length > 2 ? motherLangs[2] : '',
-        motherAutreslang: _motherOtherLangController.text,
-      );
-
-      final urgentSuccess = await _parentRepository.updateUrgentInfo(
-        token: token,
-        urgentName1: _contact1NameController.text,
-        urgentParentrelation1: _contact1RelationController.text,
-        urgentTel1: _contact1HomeTelController.text,
-        urgentMobile1: _contact1MobileController.text,
-        urgentName2: _contact2NameController.text,
-        urgentParentrelation2: _contact2RelationController.text,
-        urgentTel2: _contact2HomeTelController.text,
-        urgentMobile2: _contact2MobileController.text,
-      );
-
-      if (mounted) {
-        setState(() => _isLoading = false);
-        List<String> failedSections = [];
-        if (!generalSuccess) failedSections.add("${AppStrings.father.tr()}/${AppStrings.mother.tr()}");
-        if (!contactSuccess) failedSections.add("${AppStrings.email.tr()}/${AppStrings.cellular.tr()}");
-        if (!workSuccess) failedSections.add(AppStrings.areaOfWork.tr());
-        if (!educationSuccess) failedSections.add(AppStrings.schoolReceivedEducation.tr());
-        if (!urgentSuccess) failedSections.add(AppStrings.emergencyInfo.tr());
-
-        if (failedSections.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppStrings.profileSaved.tr())));
-        } else {
-          String message = 'Failed to save: ${failedSections.join(', ')}';
-          if (failedSections.length == 1 && !urgentSuccess) {
-            message = 'Profile saved, but Emergency Info failed due to a server error.';
-          }
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error saving profile: $e')));
-      }
-    }
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _fatherNameController.dispose();
-    _fatherTutorController.dispose();
-    _fatherAddressController.dispose();
-    _fatherEmailController.dispose();
-    _fatherHomeTelController.dispose();
-    _fatherCellularController.dispose();
-    _fatherProfessionController.dispose();
-    _fatherCompanyController.dispose();
-    _fatherWorkplaceController.dispose();
-    _fatherSchoolController.dispose();
-    _fatherDiplomaController.dispose();
-    _fatherOtherLangController.dispose();
-    _motherNameController.dispose();
-    _motherTutorController.dispose();
-    _motherAddressController.dispose();
-    _motherEmailController.dispose();
-    _motherHomeTelController.dispose();
-    _motherCellularController.dispose();
-    _motherProfessionController.dispose();
-    _motherCompanyController.dispose();
-    _motherWorkplaceController.dispose();
-    _motherSchoolController.dispose();
-    _motherDiplomaController.dispose();
-    _motherOtherLangController.dispose();
-    _emergencyEmailController.dispose();
-    _emergencyCellularController.dispose();
-    _contact1NameController.dispose();
-    _contact1RelationController.dispose();
-    _contact1HomeTelController.dispose();
-    _contact1MobileController.dispose();
-    _contact2NameController.dispose();
-    _contact2RelationController.dispose();
-    _contact2HomeTelController.dispose();
-    _contact2MobileController.dispose();
+    _students.removeListener(_editor.ownershipChanged);
+    _editor.removeListener(_changed);
+    _editor.dispose();
+    if (widget.parentRepository == null) _repository.dispose();
+    _tabs.dispose();
+    for (final s in _scrolls) {
+      s.dispose();
+    }
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _field(String id, String label, {bool enabled = true}) =>
+      ProfileTextField(
+        key: ValueKey(id),
+        label: label,
+        controller: _editor.fields[id]!,
+        enabled: enabled,
+        keyboardType: id.contains('email')
+            ? TextInputType.emailAddress
+            : id.contains('tel') || id.contains('mobile')
+            ? TextInputType.phone
+            : TextInputType.text,
+        hint: id.endsWith('profession')
+            ? AppStrings.noProfessionHint.tr()
+            : null,
+      );
+  String _statusLabel(String value) {
+    final found = _editor.statuses.where((s) => s.serNo?.toString() == value);
+    final name = found.isEmpty ? value : found.first.parentStatus ?? value;
+    final key = name.toLowerCase().replaceAll(' ', '_');
+    final localized = key.tr();
+    return localized == key ? name : localized;
+  }
 
-    return DefaultTabController(
-      length: 4,
-      child: GlassScaffold(
-        drawer: const AppDrawer(),
-        appBar: GlassAppBar(
-          title: Text(AppStrings.familyProfile.tr()),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.save_rounded),
-              onPressed: _saveProfileData,
+  Widget _domain(String who) {
+    final raw = who == 'father' ? _editor.fatherDomain : _editor.motherDomain;
+    final selected = raw == null ? null : _editor.domainValue(raw).toString();
+    final labels = <String, String>{
+      for (final d in _editor.domains.where((d) => d.serno != null))
+        d.serno.toString():
+            (context.locale.languageCode == 'ar'
+                ? d.jobdomain ?? d.jobdomainEn
+                : d.jobdomainEn ?? d.jobdomain) ??
+            d.serno.toString(),
+    };
+    if (selected != null) labels.putIfAbsent(selected, () => raw.toString());
+    return ProfileDropdown(
+      key: ValueKey('${who}_domain'),
+      label: AppStrings.areaOfWork.tr(),
+      value: selected,
+      items: labels.keys.toList(),
+      labels: labels,
+      onChanged: (value) => setState(() {
+        final id = int.tryParse(value ?? '') ?? value;
+        if (who == 'father') {
+          _editor.fatherDomain = id;
+        } else {
+          _editor.motherDomain = id;
+        }
+      }),
+    );
+  }
+
+  Widget _parent(String who) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AccountSection(
+        title: who == 'father'
+            ? AppStrings.father.tr()
+            : AppStrings.mother.tr(),
+        icon: Icons.person_outline,
+        child: ProfileCard(
+          children: [
+            _field(
+              '${who}_fullname',
+              who == 'father'
+                  ? AppStrings.fatherFirstNameLastName.tr()
+                  : AppStrings.motherFirstNameLastName.tr(),
+              enabled: false,
             ),
+            _field('${who}_tuteur', AppStrings.tutorFirstNameLastName.tr()),
+            _field('${who}_address', AppStrings.privateAddress.tr()),
           ],
         ),
-        body: Column(
+      ),
+      const SizedBox(height: 24),
+      AccountSection(
+        title: 'account.contact'.tr(),
+        icon: Icons.contact_mail_outlined,
+        child: ProfileCard(
           children: [
-            TabBar(
-              isScrollable: true,
-              labelColor: AppStyle.primaryBlue,
-              unselectedLabelColor: isDark ? Colors.white70 : Colors.grey,
-              indicatorColor: AppStyle.primaryBlue,
-              indicatorWeight: 3,
-              tabs: [
-                Tab(text: AppStrings.father.tr()),
-                Tab(text: AppStrings.mother.tr()),
-                Tab(text: AppStrings.familySituation.tr()),
-                Tab(text: AppStrings.emergencyInfo.tr()),
-              ],
-            ),
-            Expanded(
-              child: _isLoading 
-                ? const Center(child: CircularProgressIndicator())
-                : Form(
-                    key: _formKey,
-                    child: TabBarView(
-                      children: [
-                        _buildTabContent(_buildFatherSection()),
-                        _buildTabContent(_buildMotherSection()),
-                        _buildTabContent(_buildFamilySituationSection()),
-                        _buildTabContent(_buildEmergencySection()),
-                      ],
-                    ),
-                  ),
+            _field('${who}_email', AppStrings.email.tr()),
+            _field('${who}_hometel', AppStrings.homeTel.tr()),
+            _field('${who}_mobile', AppStrings.cellular.tr()),
+          ],
+        ),
+      ),
+      const SizedBox(height: 24),
+      AccountSection(
+        title: AppStrings.areaOfWork.tr(),
+        icon: Icons.work_outline,
+        child: ProfileCard(
+          children: [
+            _domain(who),
+            _field('${who}_profession', AppStrings.profession.tr()),
+            _field('${who}_company', AppStrings.companyName.tr()),
+            _field('${who}_workplace', AppStrings.workplace.tr()),
+          ],
+        ),
+      ),
+      const SizedBox(height: 24),
+      AccountSection(
+        title: 'account.education'.tr(),
+        icon: Icons.school_outlined,
+        child: ProfileCard(
+          children: [
+            _field('${who}_school', AppStrings.schoolReceivedEducation.tr()),
+            _field('${who}_diplome', AppStrings.diploma.tr()),
+            LanguageSelectionSection(
+              key: ValueKey('${who}_languages'),
+              label: AppStrings.masteredLanguages.tr(),
+              languages: _editor.languages[who]!,
+              otherController: _editor.fields['${who}_autreslang']!,
             ),
           ],
         ),
       ),
+    ],
+  );
+  Widget _family() {
+    final values = _editor.statuses
+        .where((s) => s.serNo != null)
+        .map((s) => s.serNo.toString())
+        .toList();
+    if (values.isEmpty) {
+      values.addAll(
+        [
+          AppStrings.married,
+          AppStrings.separated,
+          AppStrings.divorced,
+          AppStrings.deceasedFather,
+          AppStrings.deceasedMother,
+        ].map((key) => key.tr()),
+      );
+    }
+    if (_editor.parentStatus != null &&
+        !values.contains(_editor.parentStatus)) {
+      values.add(_editor.parentStatus!);
+    }
+    return AccountSection(
+      title: AppStrings.familySituation.tr(),
+      icon: Icons.family_restroom,
+      child: ProfileDropdown(
+        key: const ValueKey('parent_status'),
+        label: AppStrings.familySituation.tr(),
+        value: _editor.parentStatus,
+        items: values,
+        labels: {for (final v in values) v: _statusLabel(v)},
+        onChanged: (v) => setState(() => _editor.parentStatus = v),
+      ),
     );
   }
 
-  Widget _buildTabContent(Widget content) {
+  Widget _emergency() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AccountSection(
+        title: 'account.father_contact'.tr(),
+        icon: Icons.contact_phone_outlined,
+        child: ProfileCard(
+          children: [
+            _field('father_email', AppStrings.email.tr()),
+            _field('father_mobile', AppStrings.cellular.tr()),
+          ],
+        ),
+      ),
+      for (var i = 1; i <= 2; i++) ...[
+        const SizedBox(height: 24),
+        AccountSection(
+          title: i == 1
+              ? AppStrings.emergencyContact1.tr()
+              : AppStrings.emergencyContact2.tr(),
+          icon: Icons.emergency_outlined,
+          child: ProfileCard(
+            children: [
+              _field('urgent_name$i', AppStrings.personName.tr()),
+              _field('urgent_parentrelation$i', AppStrings.relation.tr()),
+              _field('urgent_tel$i', AppStrings.homeTel.tr()),
+              _field('urgent_mobile$i', AppStrings.mobileNumber.tr()),
+            ],
+          ),
+        ),
+      ],
+    ],
+  );
+  Widget _content() {
+    if (_editor.captured && !_editor.readable) {
+      return AccountReading(
+        child: AccountNotice('account.session_changed'.tr(), error: true),
+      );
+    }
+    if (_editor.loading) {
+      return Center(
+        child: Semantics(
+          label: 'account.loading'.tr(),
+          child: const CircularProgressIndicator(),
+        ),
+      );
+    }
+    if (!_editor.readable) {
+      return AccountReading(
+        child: AccountNotice('account.session_changed'.tr(), error: true),
+      );
+    }
+    if (_editor.failedLoad || _editor.empty) {
+      return AccountReading(
+        child: Column(
+          children: [
+            AccountNotice(
+              (_editor.failedLoad
+                      ? 'account.load_error'
+                      : 'account.unavailable')
+                  .tr(),
+              error: _editor.failedLoad,
+            ),
+            TextButton(
+              onPressed: _editor.load,
+              child: Text(AppStrings.retry.tr()),
+            ),
+          ],
+        ),
+      );
+    }
+    final titles = [
+      AppStrings.father,
+      AppStrings.mother,
+      AppStrings.familySituation,
+      AppStrings.emergencyInfo,
+    ];
+    return Column(
+      children: [
+        TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [for (final title in titles) Tab(text: title.tr())],
+        ),
+        Expanded(
+          child: Form(
+            key: _formKey,
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                for (var i = 0; i < 4; i++)
+                  _ProfilePane(
+                    key: ValueKey(i),
+                    controller: _scrolls[i],
+                    maxWidth: i == 2 ? 560 : 1000,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AbsorbPointer(
+                          absorbing: _editor.saving,
+                          child: [
+                            () => _parent('father'),
+                            () => _parent('mother'),
+                            _family,
+                            _emergency,
+                          ][i](),
+                        ),
+                        const SizedBox(height: 24),
+                        if (_editor.results.isNotEmpty) ...[
+                          AccountNotice(
+                            (_editor.saving
+                                    ? 'account.saving'
+                                    : _editor.results.values.every((v) => v)
+                                    ? AppStrings.profileSaved
+                                    : 'account.partial')
+                                .tr(),
+                            error:
+                                !_editor.saving &&
+                                _editor.results.values.any((v) => !v),
+                          ),
+                          for (final e in _editor.results.entries)
+                            Text(
+                              '${('account.operation_${e.key}').tr()}: ${(e.value ? 'account.saved' : 'account.failed').tr()}',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          const SizedBox(height: 12),
+                        ],
+                        AuroraButton(
+                          label: 'account.save'.tr(),
+                          busyLabel: 'account.saving'.tr(),
+                          busy: _editor.saving,
+                          onPressed: _editor.authenticated ? _save : null,
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _save() {
+    if (_formKey.currentState?.validate() ?? false) _editor.save();
+  }
+
+  @override
+  Widget build(BuildContext context) => AccountFrame(
+    title: AppStrings.familyProfile.tr(),
+    drawer: const AppDrawer(),
+    actions: [
+      IconButton(
+        tooltip: 'account.save'.tr(),
+        onPressed:
+            _editor.authenticated &&
+                !_editor.loading &&
+                !_editor.saving &&
+                !_editor.empty &&
+                !_editor.failedLoad
+            ? _save
+            : null,
+        icon: const Icon(Icons.save_outlined),
+      ),
+    ],
+    body: Builder(builder: (_) => _content()),
+  );
+}
+
+class _ProfilePane extends StatefulWidget {
+  const _ProfilePane({
+    super.key,
+    required this.controller,
+    required this.maxWidth,
+    required this.child,
+  });
+  final ScrollController controller;
+  final double maxWidth;
+  final Widget child;
+  @override
+  State<_ProfilePane> createState() => _ProfilePaneState();
+}
+
+class _ProfilePaneState extends State<_ProfilePane>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 100.h),
-      child: content,
-    );
-  }
-
-  Widget _buildFatherSection() {
-    return ProfileCard(
-      children: [
-        ProfileTextField(label: AppStrings.fatherFirstNameLastName.tr(), controller: _fatherNameController, enabled: false),
-        ProfileTextField(label: AppStrings.tutorFirstNameLastName.tr(), controller: _fatherTutorController),
-        ProfileTextField(label: AppStrings.privateAddress.tr(), controller: _fatherAddressController),
-        ProfileTextField(label: AppStrings.email.tr(), controller: _fatherEmailController, keyboardType: TextInputType.emailAddress),
-        ProfileTextField(label: AppStrings.homeTel.tr(), controller: _fatherHomeTelController, keyboardType: TextInputType.phone),
-        ProfileTextField(label: AppStrings.cellular.tr(), controller: _fatherCellularController, keyboardType: TextInputType.phone),
-        ProfileDropdown(
-          label: AppStrings.areaOfWork.tr(), 
-          value: _jobDomains.contains(_fatherAreaOfWork) ? _fatherAreaOfWork : null, 
-          items: _jobDomains, 
-          onChanged: (val) => setState(() => _fatherAreaOfWork = val)
-        ),
-        ProfileTextField(label: AppStrings.profession.tr(), controller: _fatherProfessionController, hint: AppStrings.noProfessionHint.tr()),
-        ProfileTextField(label: AppStrings.companyName.tr(), controller: _fatherCompanyController),
-        ProfileTextField(label: AppStrings.workplace.tr(), controller: _fatherWorkplaceController),
-        ProfileTextField(label: AppStrings.schoolReceivedEducation.tr(), controller: _fatherSchoolController),
-        ProfileTextField(label: AppStrings.diploma.tr(), controller: _fatherDiplomaController),
-        LanguageSelectionSection(label: AppStrings.masteredLanguages.tr(), languages: _fatherLanguages, otherController: _fatherOtherLangController),
-      ],
-    );
-  }
-
-  Widget _buildMotherSection() {
-    return ProfileCard(
-      children: [
-        ProfileTextField(label: AppStrings.motherFirstNameLastName.tr(), controller: _motherNameController, enabled: false),
-        ProfileTextField(label: AppStrings.tutorFirstNameLastName.tr(), controller: _motherTutorController),
-        ProfileTextField(label: AppStrings.privateAddress.tr(), controller: _motherAddressController),
-        ProfileTextField(label: AppStrings.email.tr(), controller: _motherEmailController, keyboardType: TextInputType.emailAddress),
-        ProfileTextField(label: AppStrings.homeTel.tr(), controller: _motherHomeTelController, keyboardType: TextInputType.phone),
-        ProfileTextField(label: AppStrings.cellular.tr(), controller: _motherCellularController, keyboardType: TextInputType.phone),
-        ProfileDropdown(
-          label: AppStrings.areaOfWork.tr(), 
-          value: _jobDomains.contains(_motherAreaOfWork) ? _motherAreaOfWork : null, 
-          items: _jobDomains, 
-          onChanged: (val) => setState(() => _motherAreaOfWork = val)
-        ),
-        ProfileTextField(label: AppStrings.profession.tr(), controller: _motherProfessionController, hint: AppStrings.noProfessionHint.tr()),
-        ProfileTextField(label: AppStrings.companyName.tr(), controller: _motherCompanyController),
-        ProfileTextField(label: AppStrings.workplace.tr(), controller: _motherWorkplaceController),
-        ProfileTextField(label: AppStrings.schoolReceivedEducation.tr(), controller: _motherSchoolController),
-        ProfileTextField(label: AppStrings.diploma.tr(), controller: _motherDiplomaController),
-        LanguageSelectionSection(label: AppStrings.masteredLanguages.tr(), languages: _motherLanguages, otherController: _motherOtherLangController),
-      ],
-    );
-  }
-
-  Widget _buildFamilySituationSection() {
-    return ProfileCard(
-      children: [
-        ProfileDropdown(
-          label: AppStrings.familySituation.tr(), 
-          value: _parentStatuses.contains(_familySituation) ? _familySituation : null, 
-          items: _parentStatuses, 
-          onChanged: (val) => setState(() => _familySituation = val)
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEmergencySection() {
-    return ProfileCard(
-      children: [
-        ProfileTextField(label: AppStrings.email.tr(), controller: _emergencyEmailController, keyboardType: TextInputType.emailAddress),
-        ProfileTextField(label: AppStrings.cellular.tr(), controller: _emergencyCellularController, keyboardType: TextInputType.phone),
-        const Divider(),
-        Text(AppStrings.emergencyContact1.tr(), style: TextStyle(fontWeight: FontWeight.bold, color: AppStyle.primaryBlue)),
-        ProfileTextField(label: AppStrings.personName.tr(), controller: _contact1NameController),
-        ProfileTextField(label: AppStrings.relation.tr(), controller: _contact1RelationController),
-        ProfileTextField(label: AppStrings.homeTel.tr(), controller: _contact1HomeTelController, keyboardType: TextInputType.phone),
-        ProfileTextField(label: AppStrings.mobileNumber.tr(), controller: _contact1MobileController, keyboardType: TextInputType.phone),
-        const Divider(),
-        Text(AppStrings.emergencyContact2.tr(), style: TextStyle(fontWeight: FontWeight.bold, color: AppStyle.primaryBlue)),
-        ProfileTextField(label: AppStrings.personName.tr(), controller: _contact2NameController),
-        ProfileTextField(label: AppStrings.relation.tr(), controller: _contact2RelationController),
-        ProfileTextField(label: AppStrings.homeTel.tr(), controller: _contact2HomeTelController, keyboardType: TextInputType.phone),
-        ProfileTextField(label: AppStrings.mobileNumber.tr(), controller: _contact2MobileController, keyboardType: TextInputType.phone),
-      ],
+      controller: widget.controller,
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 100),
+      child: AuroraContentConstraints(
+        maxWidth: widget.maxWidth,
+        child: widget.child,
+      ),
     );
   }
 }

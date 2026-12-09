@@ -1,85 +1,79 @@
-import 'dart:async';
-import 'package:eism/core/app_style.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:eism/core/providers/theme_provider.dart';
 import 'package:eism/ui/login_screen/login_screen.dart';
 import 'package:eism/ui/main_navigation_screen.dart';
+import 'package:eism/ui/widgets/aurora/aurora_brand.dart';
+import 'package:eism/ui/widgets/aurora/aurora_layout.dart';
+import 'package:eism/ui/widgets/aurora/aurora_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SplashScreen extends StatefulWidget {
   static const routeName = '/SplashScreen';
   const SplashScreen({super.key});
-
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  double _opacity = 0;
-  double _scale = 0.8;
-
   @override
   void initState() {
     super.initState();
-    // Start animation
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (mounted) {
-        setState(() {
-          _opacity = 1.0;
-          _scale = 1.0;
-        });
-      }
-    });
-
-    // Navigate to next screen
-    Timer(const Duration(seconds: 4), () async {
-      if (mounted) {
-        final prefs = await SharedPreferences.getInstance();
-        final token = prefs.getString('auth_token');
-        
-        if (mounted) {
-          if (token != null && token.isNotEmpty) {
-            Navigator.pushReplacementNamed(context, MainNavigationScreen.routeName);
-          } else {
-            Navigator.pushReplacementNamed(context, LoginScreen.routeName);
-          }
-        }
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _continue();
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Future<void> _continue() async {
+    await context.read<ThemeProvider>().initialized;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final token = prefs.getString('auth_token');
+    Navigator.pushReplacementNamed(
+      context,
+      token != null && token.isNotEmpty
+          ? MainNavigationScreen.routeName
+          : LoginScreen.routeName,
+    );
+  }
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF121212) : Colors.white,
-      body: Center(
-        child: AnimatedScale(
-          scale: _scale,
-          duration: const Duration(milliseconds: 1500),
-          curve: Curves.easeOutBack,
-          child: AnimatedOpacity(
-            opacity: _opacity,
-            duration: const Duration(milliseconds: 1500),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Image.asset(
-                  'assets/images/logo.png',
-                  width: 200.w,
-                  height: 200.h,
+  @override
+  Widget build(BuildContext context) => const AuroraSplashView();
+}
+
+/// The launch presentation is separate from the one-time session handoff.
+class AuroraSplashView extends StatelessWidget {
+  const AuroraSplashView({super.key});
+  @override
+  Widget build(BuildContext context) => AuroraDisplayFeaturePane(
+    primary: Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: AuroraContentConstraints(
+              maxWidth: 560,
+              child: AuroraEntrance(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AuroraWelcome(
+                      title: 'aurora.login_hero'.tr(),
+                      description: 'aurora.school_connection'.tr(),
+                    ),
+                    const SizedBox(height: 24),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text('aurora.opening_portal'.tr()),
+                    ),
+                  ],
                 ),
-                SizedBox(height: 20.h),
-                CircularProgressIndicator(
-                  color: AppStyle.primaryBlue,
-                  strokeWidth: 2,
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

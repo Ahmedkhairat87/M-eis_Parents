@@ -36,7 +36,7 @@ class AppStrings {
   static const String language = 'language';
   static const String english = 'english';
   static const String arabic = 'arabic';
-  
+
   static const String invalidCredentials = 'invalid_credentials';
   static const String enterUsername = 'enter_username';
   static const String changePassword = 'change_password';
@@ -45,7 +45,7 @@ class AppStrings {
   static const String confirmPassword = 'confirm_password';
   static const String passwordChanged = 'password_changed';
   static const String passwordsDoNotMatch = 'passwords_do_not_match';
-  
+
   // Privacy & Security
   static const String privacyMattersTitle = 'privacy_matters_title';
   static const String privacyMattersSubtitle = 'privacy_matters_subtitle';
@@ -89,7 +89,8 @@ class AppStrings {
   static const String statusSecureHttps = 'status_secure_https';
   static const String statusProtectedAuth = 'status_protected_auth';
   static const String statusNoTracking = 'status_no_tracking';
-  static const String statusPermissionsOnDemand = 'status_permissions_on_demand';
+  static const String statusPermissionsOnDemand =
+      'status_permissions_on_demand';
 
   static const String enterPassword = 'enter_password';
   static const String returnToParent = 'return_to_parent_hub';
@@ -115,6 +116,17 @@ class AppStrings {
   static const String teacher = 'teacher';
   static const String instructions = 'instructions';
   static const String close = 'close';
+  static const String printHomework = 'print_homework';
+  static const String shareHomework = 'share_homework';
+  static const String saveAsPdf = 'save_as_pdf';
+  static const String preparingDocument = 'preparing_document';
+  static const String unableToPrint = 'unable_to_print';
+  static const String noInstructionsAvailable = 'no_instructions_available';
+  static const String student = 'student';
+  static const String noAttachmentsFound = 'no_attachments_found';
+  static const String retryAttachments = 'retry_attachments';
+  static const String attachmentError = 'attachment_error';
+  static const String invalidAttachmentUrl = 'invalid_attachment_url';
   static const String schoolNewsletters = 'school_newsletters';
   static const String familyProfile = 'family_profile';
   static const String fatherInfo = 'father_information';
@@ -191,7 +203,7 @@ class AppStrings {
 
   // Languages
   static const String french = 'french';
-  
+
   // Coordinator/Teacher messages
   static const String projectFeedback = 'project_feedback';
   static const String readingAssignment = 'reading_assignment';
@@ -202,13 +214,13 @@ class AppStrings {
   static const String tuitionFeesReminder = 'tuition_fees_reminder';
   static const String messageSentSuccessfully = 'message_sent_successfully';
   static const String maxAttachments = 'max_attachments_allowed';
-  
+
   // Student Book
   static const String composeToTeacher = 'compose_to_teacher';
   static const String selectSubject = 'select_subject';
   static const String emailSubject = 'email_subject';
   static const String messageSentToTeacher = 'message_sent_to_teacher';
-  
+
   // Bulletins
   static const String schoolBulletins = 'school_bulletins';
   static const String noBulletins = 'no_bulletins_available';
@@ -237,6 +249,15 @@ class AppStrings {
   static const String darkMode = 'dark_mode';
   static const String appearance = 'appearance';
   static const String notifications = 'notifications';
+  static const String noNotificationsYet = 'no_notifications_yet';
+  static const String schoolUpdatesAppearHere = 'school_updates_appear_here';
+  static const String schoolUpdate = 'school_update';
+  static const String justNow = 'just_now';
+  static const String mAgo = 'm_ago';
+  static const String todayAt = 'today_at';
+  static const String yesterdayAt = 'yesterday_at';
+  static const String noDestination = 'no_destination';
+  static const String storageErrorRead = 'storage_error_read';
   static const String enabled = 'enabled';
   static const String privacySecurity = 'privacy_security';
   static const String aboutApp = 'about_app';
@@ -265,4 +286,6 @@ class AppStrings {
   static const String comment = 'comment';
   static const String childFollowUp = 'child_follow_up';
   static const String reviewingProgress = 'reviewing_progress';
+  static const String loadError = 'load_error';
+  static const String retry = 'retry';
 }

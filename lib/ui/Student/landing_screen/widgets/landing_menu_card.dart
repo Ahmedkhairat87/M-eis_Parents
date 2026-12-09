@@ -1,60 +1,69 @@
-import 'package:eism/core/app_style.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import '../../../../core/theme/aurora_theme.dart';
+import '../../../widgets/aurora/aurora_components.dart';
 
 class LandingMenuCard extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
   const LandingMenuCard({
     super.key,
     required this.title,
     required this.icon,
     required this.color,
     required this.onTap,
+    this.description = '',
+    this.ordinal,
   });
-
+  final String title, description;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+  final String? ordinal;
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-          borderRadius: BorderRadius.circular(20.r),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(15),
-              blurRadius: 10,
-              offset: const Offset(0, 5),
-            ),
-          ],
+    final design = AuroraDesign.of(context);
+    final editorial = design.identity == AuroraVisualTheme.editorial;
+    return Semantics(
+      button: true,
+      child: AuroraCard(
+        onTap: onTap,
+        padding: EdgeInsets.symmetric(
+          horizontal: editorial ? 16 : 12,
+          vertical: editorial ? 16 : 14,
         ),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              padding: EdgeInsets.all(12.w),
-              decoration: BoxDecoration(
-                color: color.withAlpha(25),
-                shape: BoxShape.circle,
+            if (!editorial) ...[
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color.withValues(alpha: 0.14),
+                ),
+                child: Icon(icon, size: 22, color: color),
               ),
-              child: Icon(icon, color: color, size: 30.sp),
-            ),
-            SizedBox(height: 12.h),
+              const SizedBox(height: 10),
+            ],
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14.sp,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : AppStyle.primaryDarkBlue,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
+            if (description.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                description,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ],
         ),
       ),

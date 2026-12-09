@@ -1,135 +1,95 @@
-import 'package:eism/core/app_style.dart';
-import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/ui/widgets/glass/glass_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:easy_localization/easy_localization.dart';
-
 import '../../../../core/data/models/ministry_report_model.dart';
+import '../../../../core/managers/strings_manager.dart';
+import '../../../widgets/aurora/academic_components.dart';
+import '../../../widgets/aurora/aurora_motion.dart';
+import '../../../widgets/aurora/communication_components.dart';
 
-class MinistryReportCard extends StatelessWidget {
-  final ActiveMinistryTerm term;
-
+class MinistryReportCard extends StatefulWidget {
   const MinistryReportCard({super.key, required this.term});
-
+  final ActiveMinistryTerm term;
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // We assume the first item in results has the academic year if results exist
-    final academicYear = term.results.isNotEmpty ? term.results.first.AcademicYearName : null;
+  State<MinistryReportCard> createState() => _MinistryReportCardState();
+}
 
-    return AppCard(
-      margin: EdgeInsets.zero,
-      padding: EdgeInsets.zero,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-          leading: Container(
-            padding: EdgeInsets.all(10.w),
-            decoration: BoxDecoration(
-              color: Colors.brown.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.account_balance_rounded, color: Colors.brown, size: 24.sp),
-          ),
-          title: Text(
-            term.description,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 16.sp,
-              color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-            ),
-          ),
-          subtitle: academicYear != null ? Text(
-            academicYear,
-            style: TextStyle(fontSize: 12.sp, color: Colors.grey),
-          ) : null,
+class _MinistryReportCardState extends State<MinistryReportCard> {
+  bool _expanded = false;
+  @override
+  Widget build(BuildContext context) => CommunicationTheme(
+    child: Builder(
+      builder: (context) {
+        final results = widget.term.results
+            .expand((r) => r.filteredSubjects)
+            .toList();
+        final details = !_expanded
+            ? const SizedBox(width: double.infinity)
+            : Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (results.isEmpty) Text(AppStrings.noReports.tr()),
+                    for (final result in results)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              result.name,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${AppStrings.reports.tr()}: ${result.mark}',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            if (result.comment != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                '${AppStrings.comment.tr()}: ${result.comment}',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ],
+                            const Divider(),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: EdgeInsets.all(16.w),
-              child: _buildResultTable(context, term.results),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildResultTable(BuildContext context, List<MinistrySubjectMark> results) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final headerStyle = TextStyle(
-      fontWeight: FontWeight.bold,
-      fontSize: 13.sp,
-      color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-    );
-    final cellStyle = TextStyle(
-      fontSize: 12.sp,
-      color: isDark ? Colors.white70 : Colors.black87,
-    );
-
-    // Filter results to only show subjects with marks
-    final List<MinistrySubjectResult> filteredResults = [];
-    for (var res in results) {
-      filteredResults.addAll(res.filteredSubjects);
-    }
-
-    if (filteredResults.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 20.h),
-          child: Text(
-            AppStrings.noReports.tr(),
-            style: TextStyle(color: Colors.grey, fontSize: 14.sp),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12.r),
-        child: Table(
-          columnWidths: const {
-            0: FlexColumnWidth(2),
-            1: FlexColumnWidth(1.5),
-            2: FlexColumnWidth(3),
-          },
-          border: TableBorder.symmetric(
-            inside: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade200),
-          ),
-          children: [
-            TableRow(
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white.withAlpha(10) : AppStyle.lightBlueBg.withAlpha(100),
+            AcademicEntry(
+              title: widget.term.description,
+              icon: Icons.account_balance_outlined,
+              metadata: widget.term.results.isEmpty
+                  ? ''
+                  : widget.term.results.first.AcademicYearName ?? '',
+              onTap: () => setState(() => _expanded = !_expanded),
+              selected: _expanded,
+              trailing: Semantics(
+                expanded: _expanded,
+                child: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
               ),
-              children: [
-                _buildTableCell(AppStrings.subject.tr(), headerStyle, padding: 12),
-                _buildTableCell(AppStrings.reports.tr(), headerStyle, padding: 12), 
-                _buildTableCell(AppStrings.comment.tr(), headerStyle, padding: 12), 
-              ],
             ),
-            ...filteredResults.map((res) => TableRow(
-              children: [
-                _buildTableCell(res.name, cellStyle.copyWith(fontWeight: FontWeight.w600)),
-                _buildTableCell(res.mark.toString(), cellStyle),
-                _buildTableCell(res.comment ?? '-', cellStyle),
-              ],
-            )),
+            if (AuroraMotion.reduced(context))
+              details
+            else
+              AnimatedSize(
+                alignment: Alignment.topCenter,
+                curve: AuroraMotion.easing(context),
+                duration: AuroraMotion.duration(
+                  context,
+                  AuroraMotionRole.expand,
+                ),
+                child: details,
+              ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTableCell(String text, TextStyle style, {double padding = 10}) {
-    return Padding(
-      padding: EdgeInsets.all(padding.w),
-      child: Text(text, style: style, textAlign: TextAlign.center),
-    );
-  }
+        );
+      },
+    ),
+  );
 }

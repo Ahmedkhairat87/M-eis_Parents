@@ -1,529 +1,276 @@
-import 'package:eism/core/app_style.dart';
-import 'package:eism/core/liquid_glass_config.dart';
-import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/core/providers/theme_provider.dart';
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_scaffold.dart';
-import 'package:eism/ui/widgets/glass/glass_widgets.dart';
-import 'package:eism/ui/widgets/glass/glass_dialogs.dart';
-import 'package:eism/ui/setting_screen/privacy_security_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:package_info_plus/package_info_plus.dart'; // <-- Added import
-
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../core/data/api/api_client.dart';
 import '../../core/data/repositories/parent_repository.dart';
+import '../../core/managers/strings_manager.dart';
+import '../../core/providers/theme_provider.dart';
+import '../../core/liquid_glass_config.dart';
+import '../widgets/aurora/account_components.dart';
+import '../widgets/aurora/aurora_layout.dart';
+import 'appearance_screen.dart';
+import 'privacy_security_screen.dart';
+import 'password_dialog.dart';
 
-class SettingScreen extends StatelessWidget {
+class SettingScreen extends StatefulWidget {
   static const routeName = '/SettingScreen';
-  const SettingScreen({super.key});
+  const SettingScreen({super.key, this.parentRepository});
+  final ParentRepository? parentRepository;
+  @override
+  State<SettingScreen> createState() => _SettingScreenState();
+}
 
-  void _showChangePasswordDialog(BuildContext context) {
-    final currentPasswordController = TextEditingController();
-    final newPasswordController = TextEditingController();
-    final confirmPasswordController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    bool isLoading = false;
-
-    showAppDialog(
-      context: context,
-      child: StatefulBuilder(
-        builder: (context, setState) => Padding(
-          padding: EdgeInsets.all(24.w),
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppStrings.changePassword.tr(),
-                  style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 20.h),
-                AppTextField(
-                  controller: currentPasswordController,
-                  obscureText: true,
-                  hintText: AppStrings.currentPassword.tr(),
-                  prefixIcon: Icons.lock_outline,
-                ),
-                SizedBox(height: 12.h),
-                AppTextField(
-                  controller: newPasswordController,
-                  obscureText: true,
-                  hintText: AppStrings.newPassword.tr(),
-                  prefixIcon: Icons.lock_reset_outlined,
-                ),
-                SizedBox(height: 12.h),
-                AppTextField(
-                  controller: confirmPasswordController,
-                  obscureText: true,
-                  hintText: AppStrings.confirmPassword.tr(),
-                  prefixIcon: Icons.check_circle_outline,
-                ),
-                SizedBox(height: 32.h),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: isLoading ? null : () => Navigator.pop(context),
-                      child: Text(AppStrings.cancel.tr()),
-                    ),
-                    SizedBox(width: 12.w),
-                    AppButton(
-                      width: 120.w,
-                      height: 48.h,
-                      onPressed: isLoading ? () {} : () async {
-                        if (formKey.currentState!.validate()) {
-                          setState(() => isLoading = true);
-                          try {
-                            final prefs = await SharedPreferences.getInstance();
-                            final token = prefs.getString('auth_token') ?? '';
-                            final repository = ParentRepository(ApiClient());
-
-                            final success = await repository.changePassword(
-                                token,
-                                currentPasswordController.text,
-                                newPasswordController.text
-                            );
-
-                            if (context.mounted) {
-                              Navigator.pop(context);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(success
-                                    ? AppStrings.passwordChanged.tr()
-                                    : 'Failed to change password')),
-                              );
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error: $e')),
-                              );
-                            }
-                          } finally {
-                            setState(() => isLoading = false);
-                          }
-                        }
-                      },
-                      child: isLoading
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : Text(AppStrings.confirm.tr(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+class _SettingScreenState extends State<SettingScreen> {
+  late final _version = PackageInfo.fromPlatform();
+  bool _opening = false;
+  Future<void> _password() async {
+    if (_opening) return;
+    _opening = true;
+    final repository = widget.parentRepository ?? ParentRepository(ApiClient());
+    try {
+      await showAccountDialog<void>(
+        context,
+        PasswordDialog(repository: repository),
+      );
+    } finally {
+      _opening = false;
+      if (widget.parentRepository == null) repository.dispose();
+    }
   }
 
-  void _showLanguageDialog(BuildContext context) {
-    showAppDialog(
-      context: context,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 16.h),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(AppStrings.language.tr(), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.language_outlined),
-              title: Text(AppStrings.english.tr()),
-              onTap: () {
-                context.setLocale(const Locale('en'));
-                Navigator.pop(context);
-              },
-              trailing: context.locale.languageCode == 'en'
-                  ? const Icon(Icons.check, color: AppStyle.primaryBlue)
-                  : null,
-            ),
-            ListTile(
-              leading: const Icon(Icons.language_outlined),
-              title: Text(AppStrings.arabic.tr()),
-              onTap: () {
-                context.setLocale(const Locale('ar'));
-                Navigator.pop(context);
-              },
-              trailing: context.locale.languageCode == 'ar'
-                  ? const Icon(Icons.check, color: AppStyle.primaryBlue)
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _language() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await showAccountDialog<void>(context, const AccountLanguageDialog());
+    } finally {
+      _opening = false;
+    }
   }
 
-  void _showThemeDialog(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context, listen: false);
-    showAppDialog(
-      context: context,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 16.h),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(AppStrings.selectAppearance.tr(), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.brightness_auto_outlined),
-              title: Text(AppStrings.systemDefault.tr()),
-              onTap: () {
-                themeProvider.setThemeMode(ThemeMode.system);
-                Navigator.pop(context);
-              },
-              trailing: themeProvider.themeMode == ThemeMode.system
-                  ? const Icon(Icons.check, color: AppStyle.primaryBlue)
-                  : null,
-            ),
-            ListTile(
-              leading: const Icon(Icons.light_mode_outlined),
-              title: Text(AppStrings.lightMode.tr()),
-              onTap: () {
-                themeProvider.setThemeMode(ThemeMode.light);
-                Navigator.pop(context);
-              },
-              trailing: themeProvider.themeMode == ThemeMode.light
-                  ? const Icon(Icons.check, color: AppStyle.primaryBlue)
-                  : null,
-            ),
-            ListTile(
-              leading: const Icon(Icons.dark_mode_outlined),
-              title: Text(AppStrings.darkMode.tr()),
-              onTap: () {
-                themeProvider.setThemeMode(ThemeMode.dark);
-                Navigator.pop(context);
-              },
-              trailing: themeProvider.themeMode == ThemeMode.dark
-                  ? const Icon(Icons.check, color: AppStyle.primaryBlue)
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
+  Widget _row(
+    String title,
+    IconData icon, {
+    String? subtitle,
+    VoidCallback? onTap,
+  }) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: subtitle == null ? null : Text(subtitle),
+    trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+    onTap: onTap,
+  );
+  Future<void> _optics(ThemeProvider theme, LiquidGlassConfig value) async {
+    try {
+      await theme.updateGlassConfig(value);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('account.preference_error'.tr())),
+        );
+      }
+    }
   }
 
+  Widget _slider(
+    String label,
+    double value,
+    double max,
+    ValueChanged<double> change,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelLarge),
+      Slider(
+        value: value.clamp(0, max),
+        max: max,
+        label: '${(value / max * 100).round()}%',
+        onChanged: change,
+      ),
+    ],
+  );
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final themeProvider = Provider.of<ThemeProvider>(context);
-
-    String themeLabel;
-    switch (themeProvider.themeMode) {
-      case ThemeMode.system:
-        themeLabel = AppStrings.systemDefault.tr();
-        break;
-      case ThemeMode.light:
-        themeLabel = AppStrings.lightMode.tr();
-        break;
-      case ThemeMode.dark:
-        themeLabel = AppStrings.darkMode.tr();
-        break;
-    }
-
-    return GlassScaffold(
-      appBar: GlassAppBar(
-        title: Text(AppStrings.settings.tr()),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 100.h),
-        children: [
-          _buildSectionHeader(context, AppStrings.settings.tr()), // Or another appropriate header
-          AppCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                _buildSettingTile(
-                  context,
-                  Icons.language,
-                  AppStrings.language.tr(),
-                  context.locale.languageCode == 'en' ? AppStrings.english.tr() : AppStrings.arabic.tr(),
-                  onTap: () => _showLanguageDialog(context),
-                  showDivider: true,
-                ),
-                _buildSettingTile(
-                  context,
-                  Icons.lock_outline,
-                  AppStrings.changePassword.tr(),
-                  '',
-                  onTap: () => _showChangePasswordDialog(context),
-                  showDivider: true,
-                ),
-                _buildSettingTile(
-                  context,
-                  Icons.security,
-                  AppStrings.privacySecurity.tr(),
-                  '',
-                  onTap: () => Navigator.pushNamed(context, PrivacySecurityScreen.routeName),
-                  showDivider: true,
-                ),
-                FutureBuilder<PackageInfo>(
-                  future: PackageInfo.fromPlatform(),
-                  builder: (context, snapshot) {
-                    String version = 'Loading...';
-                    if (snapshot.hasData) {
-                      version = 'v${snapshot.data!.version}';
-                    } else if (snapshot.hasError) {
-                      version = 'Error';
-                    }
-
-                    return _buildSettingTile(
-                        context,
-                        Icons.info_outline,
-                        AppStrings.aboutApp.tr(),
-                        version,
-                        showDivider: false,
-                        showArrow: false
-                    );
-                  },
-                ),              ],
-            ),
-          ),
-
-          SizedBox(height: 24.h),
-          _buildSectionHeader(context, AppStrings.appearance.tr()),
-          AppCard(
-            padding: EdgeInsets.all(16.w),
-            child: Column(
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.palette_outlined, color: AppStyle.primaryBlue),
-                  title: Text(
+    final theme = context.watch<ThemeProvider>();
+    final c = theme.glassConfig;
+    final mode = switch (theme.themeMode) {
+      ThemeMode.system => AppStrings.systemDefault,
+      ThemeMode.light => AppStrings.lightMode,
+      ThemeMode.dark => AppStrings.darkMode,
+    };
+    return AccountFrame(
+      title: AppStrings.settings.tr(),
+      body: AccountReading(
+        child: AuroraAdaptiveGrid(
+          minWidth: 360,
+          gap: 24,
+          children: [
+            AccountSection(
+              title: 'account.preferences'.tr(),
+              icon: Icons.tune,
+              child: Column(
+                children: [
+                  _row(
+                    AppStrings.language.tr(),
+                    Icons.language,
+                    subtitle:
+                        (context.locale.languageCode == 'ar'
+                                ? AppStrings.arabic
+                                : AppStrings.english)
+                            .tr(),
+                    onTap: _language,
+                  ),
+                  const Divider(),
+                  _row(
                     AppStrings.appearance.tr(),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14.sp,
-                      color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-                    ),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        themeLabel,
-                        style: TextStyle(color: Colors.grey, fontSize: 12.sp),
+                    Icons.palette_outlined,
+                    subtitle:
+                        'Aurora ${theme.visualTheme.name[0].toUpperCase()}${theme.visualTheme.name.substring(1)} · ${mode.tr()}',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AppearanceScreen(),
                       ),
-                      Icon(Icons.chevron_right, color: Colors.grey.shade400),
-                    ],
-                  ),
-                  onTap: () => _showThemeDialog(context),
-                ),
-                const Divider(height: 32),
-                Row(
-                  children: [
-                    const Icon(Icons.auto_awesome, color: AppStyle.primaryBlue),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Text(
-                        AppStrings.enableEthereal.tr(),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14.sp,
-                          color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-                        ),
-                      ),
-                    ),
-                    Switch(
-                      value: themeProvider.glassConfig.isEnabled,
-                      onChanged: (value) {
-                        themeProvider.updateGlassConfig(
-                          themeProvider.glassConfig.copyWith(isEnabled: value),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                if (themeProvider.glassConfig.isEnabled) ...[
-                  const Divider(height: 32),
-                  _buildFidelitySelector(context),
-                  const Divider(height: 32),
-                  _buildSliderControl(
-                    context,
-                    icon: Icons.blur_on,
-                    label: AppStrings.frostingAmount.tr(),
-                    value: themeProvider.glassConfig.frostAmount,
-                    onChanged: (val) => themeProvider.updateGlassConfig(
-                      themeProvider.glassConfig.copyWith(frostAmount: val),
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-                  _buildSliderControl(
-                    context,
-                    icon: Icons.auto_awesome_motion,
-                    label: AppStrings.animationSpeed.tr(),
-                    value: themeProvider.glassConfig.animationSpeed,
-                    max: 2.0,
-                    onChanged: (val) => themeProvider.updateGlassConfig(
-                      themeProvider.glassConfig.copyWith(animationSpeed: val),
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-                  _buildSliderControl(
-                    context,
-                    icon: Icons.animation,
-                    label: AppStrings.breathingIntensity.tr(),
-                    value: themeProvider.glassConfig.breathingScale - 1.0,
-                    max: 0.5,
-                    onChanged: (val) => themeProvider.updateGlassConfig(
-                      themeProvider.glassConfig.copyWith(breathingScale: 1.0 + val),
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFidelitySelector(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.high_quality, color: AppStyle.primaryBlue),
-            SizedBox(width: 12.w),
-            Text(
-              AppStrings.visualFidelity.tr(),
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14.sp,
-                color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
+            AccountSection(
+              title: 'account.account'.tr(),
+              icon: Icons.person_outline,
+              child: Column(
+                children: [
+                  _row(
+                    AppStrings.changePassword.tr(),
+                    Icons.lock_outline,
+                    onTap: _password,
+                  ),
+                  const Divider(),
+                  _row(
+                    AppStrings.privacySecurity.tr(),
+                    Icons.privacy_tip_outlined,
+                    onTap: () => Navigator.pushNamed(
+                      context,
+                      PrivacySecurityScreen.routeName,
+                    ),
+                  ),
+                  const Divider(),
+                  FutureBuilder<PackageInfo>(
+                    future: _version,
+                    builder: (context, snapshot) => _row(
+                      AppStrings.aboutApp.tr(),
+                      Icons.info_outline,
+                      subtitle: snapshot.hasData
+                          ? 'v${snapshot.data!.version}'
+                          : (snapshot.hasError
+                                    ? 'account.unavailable'
+                                    : 'account.loading')
+                                .tr(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AccountSection(
+              title: AppStrings.enableEthereal.tr(),
+              icon: Icons.auto_awesome_outlined,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppStrings.enableEthereal.tr()),
+                    value: c.isEnabled,
+                    onChanged: (v) => _optics(theme, c.copyWith(isEnabled: v)),
+                  ),
+                  if (c.isEnabled) ...[
+                    const Divider(),
+                    Text(
+                      AppStrings.visualFidelity.tr(),
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final f in LiquidFidelity.values)
+                          ChoiceChip(
+                            label: Text(
+                              [
+                                AppStrings.standard,
+                                AppStrings.high,
+                                AppStrings.ultra,
+                              ][f.index].tr(),
+                            ),
+                            selected: c.fidelity == f,
+                            onSelected: (_) =>
+                                _optics(theme, c.copyWith(fidelity: f)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    _slider(
+                      AppStrings.frostingAmount.tr(),
+                      c.frostAmount,
+                      1,
+                      (v) => _optics(theme, c.copyWith(frostAmount: v)),
+                    ),
+                    _slider(
+                      AppStrings.animationSpeed.tr(),
+                      c.animationSpeed,
+                      2,
+                      (v) => _optics(theme, c.copyWith(animationSpeed: v)),
+                    ),
+                    _slider(
+                      AppStrings.breathingIntensity.tr(),
+                      c.breathingScale - 1,
+                      .5,
+                      (v) => _optics(theme, c.copyWith(breathingScale: 1 + v)),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
         ),
-        SizedBox(height: 12.h),
-        SegmentedButton<LiquidFidelity>(
-          segments: [
-            ButtonSegment(value: LiquidFidelity.standard, label: Text(AppStrings.standard.tr())),
-            ButtonSegment(value: LiquidFidelity.high, label: Text(AppStrings.high.tr())),
-            ButtonSegment(value: LiquidFidelity.ultra, label: Text(AppStrings.ultra.tr())),
-          ],
-          selected: {themeProvider.glassConfig.fidelity},
-          onSelectionChanged: (Set<LiquidFidelity> newSelection) {
-            themeProvider.updateGlassConfig(
-              themeProvider.glassConfig.copyWith(fidelity: newSelection.first),
-            );
+      ),
+    );
+  }
+}
+
+class AccountLanguageDialog extends StatelessWidget {
+  const AccountLanguageDialog({super.key});
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        AppStrings.language.tr(),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 16),
+      for (final language in ['en', 'ar'])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            (language == 'en' ? AppStrings.english : AppStrings.arabic).tr(),
+          ),
+          selected: context.locale.languageCode == language,
+          trailing: context.locale.languageCode == language
+              ? const Icon(Icons.check)
+              : null,
+          onTap: () {
+            context.setLocale(Locale(language));
+            Navigator.pop(context);
           },
         ),
-      ],
-    );
-  }
-
-  Widget _buildSectionHeader(BuildContext context, String title) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: EdgeInsets.only(left: 4.w, bottom: 12.h),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14.sp,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.0,
-          color: isDark ? Colors.white54 : AppStyle.primaryBlue.withValues(alpha: 0.6),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSliderControl(
-      BuildContext context, {
-        required IconData icon,
-        required String label,
-        required double value,
-        double min = 0.0,
-        double max = 1.0,
-        required ValueChanged<double> onChanged,
-      }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      children: [
-        Row(
-          children: [
-            Icon(icon, color: AppStyle.primaryBlue, size: 20.sp),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13.sp,
-                  color: isDark ? Colors.white70 : AppStyle.primaryDarkBlue,
-                ),
-              ),
-            ),
-            Text(
-              "${(value / max * 100).toInt()}%",
-              style: TextStyle(color: Colors.grey, fontSize: 12.sp, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        Slider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          activeColor: AppStyle.primaryBlue,
-          onChanged: onChanged,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingTile(
-      BuildContext context,
-      IconData icon,
-      String title,
-      String trailing,
-      {VoidCallback? onTap, bool showDivider = true, bool showArrow = true}
-      ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Column(
-      children: [
-        ListTile(
-          leading: Icon(icon, color: AppStyle.primaryBlue),
-          title: Text(
-              title,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14.sp,
-                color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-              )
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (trailing.isNotEmpty)
-                Text(
-                    trailing,
-                    style: TextStyle(color: Colors.grey, fontSize: 12.sp)
-                ),
-              if (showArrow)
-                Icon(Icons.chevron_right, color: Colors.grey.shade400),
-            ],
-          ),
-          onTap: onTap,
-        ),
-        if (showDivider)
-          Divider(indent: 56.w, height: 1, color: isDark ? Colors.white10 : Colors.black12),
-      ],
-    );
-  }
+    ],
+  );
 }

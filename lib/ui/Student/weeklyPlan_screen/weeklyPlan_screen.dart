@@ -1,174 +1,108 @@
-import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/core/providers/student_provider.dart';
-import 'package:eism/ui/Student/weeklyPlan_screen/widgets/plan_details_card.dart';
-import 'package:eism/ui/Student/weeklyPlan_screen/widgets/weekly_plan_model.dart';
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_scaffold.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../../core/data/api/api_client.dart';
-import '../../../core/data/models/weekly_plan_model.dart';
-import '../../../core/data/repositories/weekly_plan_repository.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:eism/core/data/api/api_client.dart';
+import 'package:eism/core/data/models/weekly_plan_model.dart';
+import 'package:eism/core/data/repositories/weekly_plan_repository.dart';
+import 'package:eism/core/managers/strings_manager.dart';
+import 'package:eism/ui/widgets/aurora/academic_components.dart';
+import 'package:eism/ui/widgets/aurora/academic_scope.dart';
+import 'widgets/plan_details_card.dart';
+import 'widgets/weekly_plan_model.dart';
 
 class WeeklyPlanScreen extends StatefulWidget {
   static const routeName = '/WeeklyPlanScreen';
-  const WeeklyPlanScreen({super.key});
-
+  const WeeklyPlanScreen({super.key, this.repository});
+  final WeeklyPlanRepository? repository;
   @override
   State<WeeklyPlanScreen> createState() => _WeeklyPlanScreenState();
 }
 
 class _WeeklyPlanScreenState extends State<WeeklyPlanScreen> {
-  final WeeklyPlanRepository _repository = WeeklyPlanRepository(ApiClient());
-  List<WeeklyPlanWeekModel> _weeks = [];
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchWeeks();
-  }
-
-  Future<void> _fetchWeeks() async {
+  late final _repository =
+      widget.repository ?? WeeklyPlanRepository(ApiClient());
+  WeeklyPlanWeekModel? _selected;
+  AcademicScope? _pendingScope;
+  bool _opening = false;
+  Future<void> _open(AcademicScope scope, WeeklyPlanWeekModel week) async {
+    if (!scope.valid || (_opening && _pendingScope?.valid == true)) return;
+    setState(() {
+      _opening = true;
+      _selected = week;
+      _pendingScope = scope;
+    });
     try {
-      final studentProvider = Provider.of<StudentProvider>(context, listen: false);
-      final studentId = studentProvider.selectedStudent?.id?.toString();
-      
-      if (studentId == null) {
-        setState(() => _isLoading = false);
-        return;
-      }
-
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-
-      final weeks = await _repository.getWeeklyPlanWeeks(
-        token: token,
-        studentId: studentId,
-      );
-
-      if (mounted) {
-        setState(() {
-          _weeks = weeks;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading weeks: $e')),
-        );
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassScaffold(
-      appBar: GlassAppBar(
-        title: Text(AppStrings.weeklyPlan.tr()),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              setState(() => _isLoading = true);
-              _fetchWeeks();
-            },
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _weeks.isEmpty
-              ? _buildEmptyState()
-              : ListView.separated(
-                  padding: EdgeInsets.fromLTRB(0, 20.h, 0, 100.h),
-                  itemCount: _weeks.length,
-                  separatorBuilder: (context, index) => SizedBox(height: 16.h),
-                  itemBuilder: (context, index) {
-                    final week = _weeks[index];
-                    return PlanDetailsCard(
-                      selectedPlan: WeeklyPlan(
-                        weekNumber: week.weekNo ?? 0,
-                        weekDescription: week.description,
-                        startDate: week.startDate ?? '',
-                        endDate: week.endDate ?? '',
-                        url: '',
-                      ),
-                      onViewPlan: () => _handleViewPlan(context, week),
-                    );
-                  },
-                ),
-    );
-  }
-
-  Future<void> _handleViewPlan(BuildContext context, WeeklyPlanWeekModel week) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
-    );
-
-    try {
-      final studentProvider = Provider.of<StudentProvider>(context, listen: false);
-      final studentId = studentProvider.selectedStudent?.id?.toString() ?? '';
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-
-      final redirectUrl = await _repository.getViewWeeklyPlanUrl(
-        token: token,
-        studentId: studentId,
+      final url = await _repository.getViewWeeklyPlanUrl(
+        token: scope.token,
+        studentId: scope.studentId.toString(),
         weekNo: week.weekNo.toString(),
       );
-
-      if (context.mounted) Navigator.pop(context); // Close loading dialog
-
-      if (redirectUrl != null && context.mounted) {
-        _openWeeklyPlanWebView(context, redirectUrl, week.weekNo ?? 0);
-      } else if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not retrieve plan URL')),
-        );
+      if (!mounted || !scope.valid) return;
+      if (url == null || url.isEmpty) throw StateError('Missing redirect');
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AcademicGuard(
+            scope: scope,
+            invalid: AcademicFrame(
+              title: AppStrings.weeklyPlan.tr(),
+              body: academicInvalid(),
+            ),
+            child: WeeklyPlanWebView(url: url, weekNo: week.weekNo ?? 0),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted && scope.valid) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('academic.open_error'.tr())));
       }
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
+    } finally {
+      if (mounted && identical(_pendingScope, scope)) {
+        setState(() => _opening = false);
       }
     }
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.calendar_today_outlined, size: 80.sp, color: Colors.grey.withAlpha(100)),
-          SizedBox(height: 16.h),
-          Text(
-            AppStrings.noReports.tr(), // Reusing no reports or add no plans
-            style: TextStyle(color: Colors.grey, fontSize: 16.sp),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _openWeeklyPlanWebView(BuildContext context, String url, int weekNo) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => WeeklyPlanWebView(url: url, weekNo: weekNo),
-      ),
-    );
-  }
+  @override
+  Widget build(BuildContext context) => AcademicData<List<WeeklyPlanWeekModel>>(
+    load: (scope) => _repository.getWeeklyPlanWeeks(
+      token: scope.token,
+      studentId: scope.studentId.toString(),
+    ),
+    builder: (context, scope, items, loading, error, refresh) => AcademicFrame(
+      title: AppStrings.weeklyPlan.tr(),
+      scope: scope,
+      onRefresh: refresh,
+      body: items == null || error || items.isEmpty
+          ? AcademicStatus(
+              loading: loading,
+              error: error,
+              empty: AppStrings.noReports.tr(),
+              retry: refresh,
+            )
+          : AcademicCollection(
+              studentName: scope!.studentName,
+              grid: false,
+              children: [
+                for (final week in items)
+                  PlanDetailsCard(
+                    selectedPlan: WeeklyPlan(
+                      weekNumber: week.weekNo ?? 0,
+                      weekDescription: week.description,
+                      startDate: week.startDate ?? '',
+                      endDate: week.endDate ?? '',
+                      url: '',
+                    ),
+                    selected:
+                        identical(_selected, week) &&
+                        _pendingScope?.same(scope) == true,
+                    onViewPlan: () => _open(scope, week),
+                  ),
+              ],
+            ),
+    ),
+  );
 }
 
 class WeeklyPlanWebView extends StatefulWidget {
@@ -204,13 +138,9 @@ class _WeeklyPlanWebViewState extends State<WeeklyPlanWebView> {
 
   @override
   Widget build(BuildContext context) {
-    return GlassScaffold(
-      appBar: GlassAppBar(
-        title: Text(
+    return AcademicFrame(
+      title:
           '${AppStrings.week.tr()} ${widget.weekNo} ${AppStrings.weeklyPlan.tr()}',
-          style: TextStyle(fontSize: 16.sp),
-        ),
-      ),
       body: Stack(
         children: [
           WebViewWidget(controller: _controller),

@@ -2,18 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>934755737781-2nbk4rdajmvh94do9fd030d00oq2u3v6.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
-	<string>AIzaSyCxu6NDb0K1bm_EvZCxILwz9uYVSz9f7SY</string>
+	<string>AIzaSyBIm-F1wK_9oya6Ln63DCSCIfzNXOlIAUk</string>
 	<key>GCM_SENDER_ID</key>
-	<string>922869016384</string>
+	<string>934755737781</string>
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
 	<string>parents.meis</string>
 	<key>PROJECT_ID</key>
-	<string>mobile-apps-notification-f703a</string>
+	<string>paren-notification</string>
 	<key>STORAGE_BUCKET</key>
-	<string>mobile-apps-notification-f703a.firebasestorage.app</string>
+	<string>paren-notification.appspot.com</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -25,6 +27,8 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:922869016384:ios:29d33e0236a79dba4cbca5</string>
+	<string>1:934755737781:ios:b8f7cd44e0e946822e5efc</string>
+	<key>DATABASE_URL</key>
+	<string>https://paren-notification.firebaseio.com</string>
 </dict>
 </plist>

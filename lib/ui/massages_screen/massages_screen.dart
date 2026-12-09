@@ -1,209 +1,271 @@
-import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/ui/massages_screen/widgets/compose_message_sheet.dart';
-import 'package:eism/ui/massages_screen/widgets/message_list.dart';
-import 'package:eism/ui/massages_screen/widgets/message_model.dart';
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_scaffold.dart';
-import 'package:eism/ui/widgets/glass/glass_dialogs.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:eism/ui/widgets/app_drawer.dart';
-import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:eism/core/providers/theme_provider.dart';
-
-import '../../core/data/api/api_client.dart';
-import '../../core/data/repositories/message_repository.dart';
+import 'package:eism/core/providers/student_provider.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:eism/core/data/api/api_client.dart';
+import 'package:eism/core/data/repositories/message_repository.dart';
+import 'package:eism/core/managers/strings_manager.dart';
+import '../widgets/app_drawer.dart';
+import 'package:eism/ui/widgets/aurora/aurora_components.dart';
+import 'package:eism/ui/widgets/aurora/aurora_motion.dart';
+import 'package:eism/ui/widgets/aurora/communication_account.dart';
+import 'package:eism/ui/widgets/aurora/communication_components.dart';
+import 'widgets/compose_message_sheet.dart';
+import 'widgets/message_list.dart';
+import 'widgets/message_model.dart';
 
 class MassagesScreen extends StatefulWidget {
   static const routeName = '/MassagesScreen';
-  const MassagesScreen({super.key});
-
+  const MassagesScreen({super.key, this.repository});
+  final MessageRepository? repository;
   @override
   State<MassagesScreen> createState() => _MassagesScreenState();
 }
 
-class _MassagesScreenState extends State<MassagesScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  final MessageRepository _messageRepository = MessageRepository(ApiClient());
-  
-  List<Message> _inbox = [];
-  List<Message> _sent = [];
-  bool _isLoading = true;
-  int _unreadCount = 0;
-
+class _MassagesScreenState extends State<MassagesScreen>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final _tabs = TabController(length: 2, vsync: this);
+  late final _repository = widget.repository ?? MessageRepository(ApiClient());
+  CommunicationAccount? _account;
+  List<Message> _inbox = [], _sent = [];
+  final Set<Object> _read = {};
+  bool _loading = true, _error = false, _composeOpen = false;
+  final _paging = [false, false],
+      _ended = [false, false],
+      _pageError = [false, false];
+  int _generation = 0, _unread = 0;
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _fetchMessages();
-  }
-
-  Future<void> _fetchMessages() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-      
-      final data = await _messageRepository.getMessages(token);
-
-      final dynamic rawInbox = data['Data1'] ?? data['data'] ?? [];
-      final dynamic rawSent = data['Data2'] ?? [];
-      
-      final List<dynamic> inboxList = rawInbox is List ? rawInbox : [];
-      final List<dynamic> sentList = rawSent is List ? rawSent : [];
-      
-      if (mounted) {
-        setState(() {
-          _inbox = inboxList
-              .whereType<Map<String, dynamic>>()
-              .map((json) => Message.fromJson(json))
-              .toList();
-          _sent = sentList
-              .whereType<Map<String, dynamic>>()
-              .map((json) => Message.fromJson(json, isSent: true))
-              .toList();
-          _unreadCount = int.tryParse(data['UnReadedCount']?.toString() ?? '0') ?? 0;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      debugPrint('Error loading messages: $e');
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading messages: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> _loadMoreInbox() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-      final data = await _messageRepository.loadMoreInbox(token, _inbox.length);
-      final List<dynamic> moreInbox = data['Data1'] ?? [];
-      
-      if (mounted && moreInbox.isNotEmpty) {
-        setState(() {
-          _inbox.addAll(moreInbox.map((json) => Message.fromJson(json)).toList());
-        });
-      }
-    } catch (e) {
-      // Handle error
-    }
-  }
-
-  Future<void> _loadMoreSent() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-      final data = await _messageRepository.loadMoreSent(token, _sent.length);
-      final List<dynamic> moreSent = data['Data1'] ?? []; // Assuming Data1 for sent load more too as per pattern
-      
-      if (mounted && moreSent.isNotEmpty) {
-        setState(() {
-          _sent.addAll(moreSent.map((json) => Message.fromJson(json, isSent: true)).toList());
-        });
-      }
-    } catch (e) {
-      // Handle error
-    }
+    WidgetsBinding.instance.addObserver(this);
+    _fetch();
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _tabs.dispose();
     super.dispose();
   }
 
-  void _openComposeDialog() async {
-    final result = await showAppBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      child: const ComposeMessageSheet(),
-    );
-    
-    if (result == true) {
-      _fetchMessages(); // Refresh if message sent
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _account?.valid != true) {
+      _fetch();
+    }
+  }
+
+  Future<void> _fetch() async {
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _error = false;
+      _paging.fillRange(0, 2, false);
+      _ended.fillRange(0, 2, false);
+      _pageError.fillRange(0, 2, false);
+    });
+    final account = await CommunicationAccount.capture();
+    if (!mounted || generation != _generation) return;
+    if (_account?.token != account.token ||
+        _account?.username != account.username) {
+      _inbox = [];
+      _sent = [];
+      _read.clear();
+      _unread = 0;
+    }
+    _account = account;
+    if (!account.valid) {
+      setState(() => _loading = false);
+      return;
+    }
+    try {
+      final data = await _repository.getMessages(account.token);
+      if (!mounted || generation != _generation) return;
+      if (!account.valid) {
+        setState(() {
+          _inbox = [];
+          _sent = [];
+          _loading = false;
+        });
+        return;
+      }
+      List<Message> parse(dynamic raw, {bool sent = false}) => raw is List
+          ? raw
+                .whereType<Map<String, dynamic>>()
+                .map((e) => Message.fromJson(e, isSent: sent))
+                .toList()
+          : [];
+      setState(() {
+        _inbox = parse(data['Data1'] ?? data['data']);
+        _sent = parse(data['Data2'], sent: true);
+        _unread = int.tryParse('${data['UnReadedCount'] ?? 0}') ?? 0;
+        _read.clear();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+          _error = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _more(int index) async {
+    final account = _account;
+    if (account == null ||
+        !account.valid ||
+        _loading ||
+        _paging[index] ||
+        _ended[index]) {
+      return;
+    }
+    final generation = _generation;
+    setState(() {
+      _paging[index] = true;
+      _pageError[index] = false;
+    });
+    try {
+      final list = index == 0 ? _inbox : _sent;
+      final data = index == 0
+          ? await _repository.loadMoreInbox(account.token, list.length)
+          : await _repository.loadMoreSent(account.token, list.length);
+      if (!mounted || generation != _generation || !account.valid) return;
+      final raw = data['Data1'];
+      final more = raw is List
+          ? raw
+                .whereType<Map<String, dynamic>>()
+                .map((e) => Message.fromJson(e, isSent: index == 1))
+                .toList()
+          : <Message>[];
+      setState(() {
+        list.addAll(more);
+        _ended[index] = more.isEmpty;
+      });
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() => _pageError[index] = true);
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _paging[index] = false);
+      }
+    }
+  }
+
+  Future<void> _compose() async {
+    final account = _account;
+    if (_composeOpen || account?.valid != true) return;
+    _composeOpen = true;
+    try {
+      final result = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        sheetAnimationStyle: AuroraMotion.modal(context),
+        builder: (_) =>
+            ComposeMessageSheet(repository: _repository, account: account),
+      );
+      if (mounted && account!.valid && result == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppStrings.messageSentSuccessfully.tr())),
+        );
+        await _fetch();
+      }
+    } finally {
+      _composeOpen = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final isDark = themeProvider.isDarkMode;
-
-    return GlassScaffold(
+    context.watch<StudentProvider>();
+    return CommunicationFrame(
+      title: AppStrings.coordinatorMessages.tr(),
       drawer: const AppDrawer(),
-      appBar: GlassAppBar(
-        title: Text(AppStrings.coordinatorMessages.tr()),
-        actions: [
-          if (_unreadCount > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: Center(
-                child: Badge(
-                  label: Text(_unreadCount.toString()),
-                  child: const Icon(Icons.notifications),
-                ),
+      actions: [
+        if (_unread > 0 && _account?.valid == true)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Center(
+              child: Badge(
+                label: Text('$_unread'),
+                child: const Icon(Icons.mark_email_unread_outlined),
               ),
             ),
-        ],
-      ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: 40.h),
-        child: FloatingActionButton(
-          onPressed: _openComposeDialog,
-          backgroundColor: Theme.of(context).primaryColor,
-          child: const Icon(Icons.edit, color: Colors.white),
-        ),
-      ),
-      body: Column(
-        children: [
-          TabBar(
-            controller: _tabController,
-            labelColor: isDark ? Colors.white : Theme.of(context).primaryColor,
-            unselectedLabelColor: Colors.grey,
-            indicatorColor: Theme.of(context).primaryColor,
-            tabs: [
-              Tab(icon: const Icon(Icons.inbox), text: AppStrings.inbox.tr()),
-              Tab(icon: const Icon(Icons.send), text: AppStrings.sent.tr()),
-            ],
           ),
-          Expanded(
-            child: _isLoading 
-              ? const Center(child: CircularProgressIndicator())
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    RefreshIndicator(
-                      onRefresh: _fetchMessages,
-                      child: MessageList(
-                        messages: _inbox, 
-                        onLoadMore: _loadMoreInbox,
-                        onMessageRead: () {
-                          if (_unreadCount > 0) {
-                            setState(() => _unreadCount--);
-                          }
-                        },
-                      ),
-                    ),
-                    RefreshIndicator(
-                      onRefresh: _fetchMessages,
-                      child: MessageList(
-                        messages: _sent, 
-                        onLoadMore: _loadMoreSent,
-                        onMessageRead: () {}, 
-                      ),
-                    ),
-                  ],
+      ],
+      floatingActionButton: _account?.valid == true
+          ? FloatingActionButton(
+              tooltip: AppStrings.composeToCoordinator.tr(),
+              onPressed: _compose,
+              child: const Icon(Icons.edit_outlined),
+            )
+          : null,
+      body: CommunicationGuard(
+        account: _account,
+        invalid: communicationInvalid(),
+        child: Column(
+          children: [
+            TabBar(
+              controller: _tabs,
+              indicatorSize: TabBarIndicatorSize.tab,
+              tabs: [
+                Tab(
+                  height: MediaQuery.textScalerOf(context).scale(14) + 32,
+                  text: AppStrings.inbox.tr(),
                 ),
-          ),
-        ],
+                Tab(
+                  height: MediaQuery.textScalerOf(context).scale(14) + 32,
+                  text: AppStrings.sent.tr(),
+                ),
+              ],
+            ),
+            Expanded(
+              child: _loading
+                  ? CommunicationState(
+                      kind: AuroraStateKind.loading,
+                      title: 'communication.loading'.tr(),
+                    )
+                  : _error
+                  ? CommunicationState(
+                      kind: AuroraStateKind.error,
+                      title: 'load_error'.tr(),
+                      onRetry: _fetch,
+                    )
+                  : TabBarView(
+                      controller: _tabs,
+                      children: [
+                        for (var i = 0; i < 2; i++)
+                          RefreshIndicator(
+                            onRefresh: _fetch,
+                            child: MessageList(
+                              key: PageStorageKey('messages-$i'),
+                              messages: i == 0 ? _inbox : _sent,
+                              repository: _repository,
+                              account: _account,
+                              onLoadMore: () => _more(i),
+                              paging: _paging[i],
+                              pageError: _pageError[i],
+                              readIds: _read,
+                              onMessageRead: (message) {
+                                if (_account?.valid != true) return;
+                                if (_read.add(messageIdentity(message)) &&
+                                    _unread > 0) {
+                                  setState(() => _unread--);
+                                }
+                              },
+                              sent: i == 1,
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-

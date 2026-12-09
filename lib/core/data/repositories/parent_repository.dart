@@ -14,12 +14,14 @@ class ParentRepository {
 
   ParentRepository(this._apiClient);
 
+  void dispose() {
+    _apiClient.close(force: true);
+  }
+
   Future<FamilyData?> getParentProfile(String token) async {
     final response = await _apiClient.post(
       EndPoints.getParentData,
-      data: {
-        'token': token,
-      },
+      data: {'token': token},
     );
 
     Map<String, dynamic> responseData;
@@ -35,16 +37,14 @@ class ParentRepository {
     if (list is List && list.isNotEmpty) {
       return FamilyData.fromJson(list.first);
     }
-    
+
     return null;
   }
 
   Future<List<JobDomainModel>> getJobDomains(String token) async {
     final response = await _apiClient.post(
       EndPoints.jobDomain,
-      data: {
-        'token': token,
-      },
+      data: {'token': token},
     );
 
     Map<String, dynamic> responseData;
@@ -60,16 +60,14 @@ class ParentRepository {
     if (list is List) {
       return list.map((json) => JobDomainModel.fromJson(json)).toList();
     }
-    
+
     return [];
   }
 
   Future<List<ParentStatusModel>> getParentStatuses(String token) async {
     final response = await _apiClient.post(
       EndPoints.parentStatus,
-      data: {
-        'token': token,
-      },
+      data: {'token': token},
     );
 
     Map<String, dynamic> responseData;
@@ -85,16 +83,14 @@ class ParentRepository {
     if (list is List) {
       return list.map((json) => ParentStatusModel.fromJson(json)).toList();
     }
-    
+
     return [];
   }
 
   Future<List<ParentLangModel>> getParentLanguages(String token) async {
     final response = await _apiClient.post(
       EndPoints.parentLang,
-      data: {
-        'token': token,
-      },
+      data: {'token': token},
     );
 
     Map<String, dynamic> responseData;
@@ -110,17 +106,17 @@ class ParentRepository {
     if (list is List) {
       return list.map((json) => ParentLangModel.fromJson(json)).toList();
     }
-    
+
     return [];
   }
 
-  Future<bool> updateParentProfile(String token, Map<String, dynamic> profileData) async {
+  Future<bool> updateParentProfile(
+    String token,
+    Map<String, dynamic> profileData,
+  ) async {
     final response = await _apiClient.post(
       EndPoints.profile,
-      data: {
-        'token': token,
-        ...profileData,
-      },
+      data: {'token': token, ...profileData},
     );
 
     Map<String, dynamic> responseData;
@@ -132,7 +128,10 @@ class ParentRepository {
       return false;
     }
 
-    final intStatus = responseData['IntStatus'] ?? responseData['status'] ?? responseData['success'];
+    final intStatus =
+        responseData['IntStatus'] ??
+        responseData['status'] ??
+        responseData['success'];
     return intStatus == 1 || intStatus == true || intStatus == 'success';
   }
 
@@ -163,9 +162,10 @@ class ParentRepository {
       } else if (responseData is List) {
         return responseData.contains("1") || responseData.contains(1);
       } else if (responseData is Map) {
-        return responseData.values.contains("1") || responseData.values.contains(1);
+        return responseData.values.contains("1") ||
+            responseData.values.contains(1);
       }
-      
+
       return responseData.toString().contains("1");
     } catch (e) {
       return false;
@@ -201,7 +201,8 @@ class ParentRepository {
       } else if (responseData is List) {
         return responseData.contains("1") || responseData.contains(1);
       } else if (responseData is Map) {
-        return responseData.values.contains("1") || responseData.values.contains(1);
+        return responseData.values.contains("1") ||
+            responseData.values.contains(1);
       }
 
       return responseData.toString().contains("1");
@@ -243,7 +244,8 @@ class ParentRepository {
       } else if (responseData is List) {
         return responseData.contains("1") || responseData.contains(1);
       } else if (responseData is Map) {
-        return responseData.values.contains("1") || responseData.values.contains(1);
+        return responseData.values.contains("1") ||
+            responseData.values.contains(1);
       }
 
       return responseData.toString().contains("1");
@@ -293,7 +295,8 @@ class ParentRepository {
       } else if (responseData is List) {
         return responseData.contains("1") || responseData.contains(1);
       } else if (responseData is Map) {
-        return responseData.values.contains("1") || responseData.values.contains(1);
+        return responseData.values.contains("1") ||
+            responseData.values.contains(1);
       }
 
       return responseData.toString().contains("1");
@@ -315,7 +318,7 @@ class ParentRepository {
   }) async {
     try {
       final response = await _apiClient.post(
-        EndPoints.updateUrgentInfo, 
+        EndPoints.updateUrgentInfo,
         data: {
           'token': token,
           'urgent_name1': urgentName1,
@@ -333,7 +336,8 @@ class ParentRepository {
       if (responseData is String) {
         return responseData.contains("1");
       } else if (responseData is Map) {
-        return responseData.values.contains("1") || responseData.values.contains(1);
+        return responseData.values.contains("1") ||
+            responseData.values.contains(1);
       }
       return responseData.toString().contains("1");
     } catch (e) {
@@ -341,7 +345,11 @@ class ParentRepository {
     }
   }
 
-  Future<bool> changePassword(String token, String currentPassword, String newPassword) async {
+  Future<bool> changePassword(
+    String token,
+    String currentPassword,
+    String newPassword,
+  ) async {
     final response = await _apiClient.post(
       EndPoints.changePassword,
       data: {
@@ -355,26 +363,32 @@ class ParentRepository {
     if (responseData is String) {
       return responseData.contains("OK") || responseData.contains("1");
     } else if (responseData is Map) {
-      return responseData.values.contains("OK") || 
-             responseData.values.contains("1") || 
-             responseData.values.contains(1) ||
-             responseData['Message'] == "OK";
+      return responseData.values.contains("OK") ||
+          responseData.values.contains("1") ||
+          responseData.values.contains(1) ||
+          responseData['Message'] == "OK";
     }
-    return responseData.toString().contains("OK") || responseData.toString().contains("1");
+    return responseData.toString().contains("OK") ||
+        responseData.toString().contains("1");
   }
 
   Future<List<Newsletter>> getNewsletters(String token) async {
     final response = await _apiClient.post(
       EndPoints.newsletters,
-      data: {
-        'token': token,
-        'Flag': '0',
-      },
+      data: {'token': token, 'Flag': '0'},
     );
+
+    if (response.statusCode == 204) {
+      return [];
+    }
 
     Map<String, dynamic> responseData;
     if (response.data is String) {
-      responseData = jsonDecode(response.data);
+      final String dataString = response.data as String;
+      if (dataString.trim().isEmpty) {
+        return [];
+      }
+      responseData = jsonDecode(dataString);
     } else if (response.data is Map) {
       responseData = response.data;
     } else {
@@ -385,7 +399,7 @@ class ParentRepository {
     if (list is List) {
       return list.map((json) => Newsletter.fromJson(json)).toList();
     }
-    
+
     return [];
   }
 }

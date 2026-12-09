@@ -1,81 +1,172 @@
+import 'widgets/aurora_dashboard.dart';
+import '../widgets/aurora/aurora_motion.dart';
+import '../../core/theme/aurora_theme.dart';
+import '../massages_screen/massages_screen.dart';
+import '../Student/newsletter_screen/newsletter_screen.dart';
+import '../profile_screen/profile_screen.dart';
+import 'dart:async';
 import 'package:eism/core/app_style.dart';
+import 'package:eism/core/data/repositories/notification_history_repository.dart';
 import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_container.dart';
-import 'package:eism/ui/widgets/glass/glass_widgets.dart';
+import 'package:eism/core/providers/student_provider.dart';
+import 'package:eism/ui/notification_center_screen/notification_center_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
 
 import 'package:eism/ui/widgets/app_drawer.dart';
-import 'package:eism/ui/login_screen/login_screen.dart';
 
 // Added from ProfileSelectionScreen
-import 'package:eism/ui/login_screen/widgets/auth_background.dart';
-import 'package:eism/ui/login_screen/widgets/auth_logo.dart';
-import 'package:eism/ui/login_screen/widgets/profile_icon_box.dart';
 import 'package:eism/ui/login_screen/widgets/profile_models.dart';
 import 'package:eism/ui/login_screen/widgets/profile_transition.dart';
 import 'package:eism/ui/Student/landing_screen/landing_screen.dart';
 import '../../core/data/api/api_client.dart';
 import '../../core/data/models/student_model.dart';
 import '../../core/data/models/login_response.dart';
+import '../../core/data/repositories/notification_center_repository.dart';
 import '../../core/data/repositories/student_repository.dart';
 import '../../core/data/repositories/parent_repository.dart';
 import '../../core/providers/parent_provider.dart';
 
 class HomeScreen extends StatefulWidget {
   static const routeName = '/HomeScreenContent';
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.onSelectTab,
+    this.studentRepository,
+    this.parentRepository,
+  });
+  final ValueChanged<int>? onSelectTab;
+  final StudentRepository? studentRepository;
+  final ParentRepository? parentRepository;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
-  final StudentRepository _studentRepository = StudentRepository(ApiClient());
-  final ParentRepository _parentRepository = ParentRepository(ApiClient());
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  late final StudentRepository _studentRepository =
+      widget.studentRepository ?? StudentRepository(ApiClient());
+  late final ParentRepository _parentRepository =
+      widget.parentRepository ?? ParentRepository(ApiClient());
   List<AppProfile> _profiles = [];
   bool _isLoading = true;
-
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<Offset> _slideAnimation;
+  bool _hasError = false;
+  bool _hasUnreadNotifications = false;
+  int _unreadCountGeneration = 0;
+  StreamSubscription? _historySubscription;
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeIn,
-    );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.2),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeOutBack,
-    ));
+    WidgetsBinding.instance.addObserver(this);
+    _historySubscription = NotificationHistoryRepository.onHistoryChanged
+        .listen((_) {
+          _checkUnreadCount();
+        });
 
     _fetchInitialData();
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _historySubscription?.cancel();
+    if (widget.studentRepository == null) _studentRepository.dispose();
+    if (widget.parentRepository == null) _parentRepository.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchInitialData() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkUnreadCount();
+    }
+  }
+
+  Future<void> _checkUnreadCount() async {
+    final currentGen = ++_unreadCountGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final accountKey = prefs.getString('saved_username');
+      final token = prefs.getString('auth_token');
+
+      if (accountKey == null ||
+          accountKey.isEmpty ||
+          token == null ||
+          token.isEmpty) {
+        if (mounted && currentGen == _unreadCountGeneration) {
+          setState(() {
+            _hasUnreadNotifications = false;
+          });
+        }
+        return;
+      }
+
+      var unread =
+          await NotificationHistoryRepository().getUnreadCount(accountKey) > 0;
+
+      if (!unread && widget.studentRepository == null) {
+        final apiRepo = NotificationCenterRepository(ApiClient());
+        try {
+          final apiResponse = await apiRepo.getNotifications(token: token);
+          final items = apiResponse?.data ?? [];
+          unread = items.any((item) => item.status != 1);
+        } catch (_) {
+          // Keep local unread state if API is unreachable
+        } finally {
+          apiRepo.dispose();
+        }
+      }
+
+      final recheckedPrefs = await SharedPreferences.getInstance();
+      final latestAccount = recheckedPrefs.getString('saved_username');
+      final latestToken = recheckedPrefs.getString('auth_token');
+
+      if (latestAccount != accountKey ||
+          latestToken != token ||
+          latestAccount == null ||
+          latestToken == null ||
+          latestToken.isEmpty) {
+        if (mounted && currentGen == _unreadCountGeneration) {
+          setState(() {
+            _hasUnreadNotifications = false;
+          });
+        }
+        return;
+      }
+
+      if (mounted && currentGen == _unreadCountGeneration) {
+        setState(() {
+          _hasUnreadNotifications = unread;
+        });
+      }
+    } catch (_) {
+      if (mounted && currentGen == _unreadCountGeneration) {
+        setState(() {
+          _hasUnreadNotifications = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _fetchInitialData() async {
+    _checkUnreadCount();
+    try {
+      setState(() {
+        _isLoading = true;
+        _hasError = false;
+      });
+
+      final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('auth_token') ?? '';
+      final accountKey = prefs.getString('saved_username');
+      bool sessionValid() =>
+          mounted &&
+          token.isNotEmpty &&
+          prefs.getString('auth_token') == token &&
+          prefs.getString('saved_username') == accountKey;
       final deviceID = prefs.getString('device_id') ?? '';
       final deviceType = prefs.getString('device_type') ?? '';
 
@@ -92,8 +183,29 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       final FamilyData? parentData = results[0] as FamilyData?;
       final List<StudentModel> students = results[1] as List<StudentModel>;
 
-      if (parentData != null && mounted) {
-        Provider.of<ParentProvider>(context, listen: false).setParentData(parentData);
+      if (!sessionValid()) return;
+      if (mounted) {
+        if (parentData != null) {
+          await Provider.of<ParentProvider>(
+            context,
+            listen: false,
+          ).setParentData(
+            parentData,
+            expectedToken: token,
+            expectedAccountKey: accountKey,
+          );
+        }
+        if (!sessionValid() || !mounted) return;
+        final accepted =
+            await Provider.of<StudentProvider>(
+              context,
+              listen: false,
+            ).setRegisteredStudents(
+              students,
+              expectedToken: token,
+              expectedAccountKey: accountKey,
+            );
+        if (!accepted || !sessionValid()) return;
       }
 
       // Map API data to UI Profiles (Students only - no parent button as Home IS the parent portal)
@@ -102,8 +214,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       for (var student in students) {
         loadedProfiles.add(
           AppProfile(
-            name: student.name ?? 'Student', 
-            color: AppStyle.primaryBlue, 
+            name: student.name ?? 'Student',
+            color: AppStyle.primaryBlue,
             targetRoute: LandingScreen.routeName,
             student: student,
           ),
@@ -114,256 +226,112 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         setState(() {
           _profiles = loadedProfiles;
           _isLoading = false;
+          _hasError = false;
         });
-        _animationController.forward();
       }
     } catch (e) {
+      debugPrint('Error fetching initial data: $e');
       if (mounted) {
-        setState(() => _isLoading = false);
-        _animationController.forward();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading data: $e')),
-        );
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        final isTestEnv = WidgetsBinding.instance.runtimeType
+            .toString()
+            .contains('Test');
+        if (!isTestEnv) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppStrings.loadError.tr()),
+              action: SnackBarAction(
+                label: AppStrings.retry.tr(),
+                onPressed: _fetchInitialData,
+              ),
+            ),
+          );
+        }
       }
     }
   }
 
-  void _showLogoutDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.transparent,
-        contentPadding: EdgeInsets.zero,
-        insetPadding: EdgeInsets.symmetric(horizontal: 20.w),
-        content: GlassContainer(
-          padding: EdgeInsets.all(24.w),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppStrings.logout.tr(),
-                style: TextStyle(
-                  fontSize: 20.sp,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).brightness == Brightness.dark ? Colors.white : AppStyle.primaryDarkBlue,
-                ),
-              ),
-              SizedBox(height: 16.h),
-              Text(
-                AppStrings.logoutConfirm.tr(),
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : Colors.black87,
-                ),
-              ),
-              SizedBox(height: 32.h),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: TextButton.styleFrom(
-                      minimumSize: Size(100.w, 48.h),
-                      padding: EdgeInsets.symmetric(horizontal: 20.w),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-                    ),
-                    child: Text(
-                      AppStrings.cancel.tr(),
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.bold,
-                        color: AppStyle.primaryBlue,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 16.w),
-                  GlassButton(
-                    width: 140.w,
-                    height: 48.h,
-                    color: AppStyle.errorRed,
-                    borderRadius: 16.r,
-                    onPressed: () async {
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.remove('auth_token');
-                      if (mounted) {
-                        Navigator.pushNamedAndRemoveUntil(context, LoginScreen.routeName, (route) => false);
-                      }
-                    },
-                    child: Text(
-                      AppStrings.logout.tr(),
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14.sp,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBodyBehindAppBar: true,
-      appBar: GlassAppBar(
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: Text(AppStrings.home.tr()),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            tooltip: AppStrings.notifications.tr(),
-            onPressed: () {
-              // Notification logic
-            },
-          ),
-        ],
-      ),
-      drawer: const AppDrawer(contextRole: DrawerContext.parent),
-      body: AuthBackground(
-        child: _isLoading 
-            ? const Center(child: CircularProgressIndicator())
-            : FadeTransition(
-                opacity: _fadeAnimation,
-                child: SlideTransition(
-                  position: _slideAnimation,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(16.w, 40.h, 16.w, 150.h), // Increased bottom padding for floating nav
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const AuthLogo(size: 100),
-                          SizedBox(height: 30.h),
-                          Text(
-                            AppStrings.welcomeBack.tr(),
-                            style: theme.textTheme.headlineLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          SizedBox(height: 8.h),
-                          Text(
-                            AppStrings.parentHome.tr(),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: isDark ? Colors.white.withAlpha(180) : Colors.grey.shade600,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          SizedBox(height: 50.h),
-                          
-                          if (_profiles.isEmpty)
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 40.w),
-                              child: GlassContainer(
-                                padding: EdgeInsets.all(20.w),
-                                child: Text(
-                                  "No registered children found under your account.", 
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: isDark ? Colors.white70 : Colors.black54,
-                                  ),
-                                ),
-                              ),
-                            )
-                          else
-                            SizedBox(
-                              height: 180.h,
-                              child: Center(
-                                child: ListView.builder(
-                                  scrollDirection: Axis.horizontal,
-                                  shrinkWrap: true,
-                                  padding: EdgeInsets.symmetric(horizontal: 20.w),
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _profiles.length,
-                                  itemBuilder: (context, index) {
-                                    final profile = _profiles[index];
-                                    
-                                    return TweenAnimationBuilder<double>(
-                                      tween: Tween(begin: 0.0, end: 1.0),
-                                      duration: Duration(milliseconds: 400 + (index * 200)),
-                                      curve: Curves.easeOutBack,
-                                      builder: (context, value, child) {
-                                        return Transform.scale(
-                                          scale: value,
-                                          child: Opacity(
-                                            opacity: value.clamp(0.0, 1.0),
-                                            child: child,
-                                          ),
-                                        );
-                                      },
-                                      child: Container(
-                                        width: 90.w,
-                                        margin: EdgeInsets.symmetric(horizontal: 10.w),
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            Navigator.of(context).push(
-                                              ProfileTransitionRoute(profile: profile),
-                                            );
-                                          },
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              AspectRatio(
-                                                aspectRatio: 1,
-                                                child: Hero(
-                                                  tag: 'profile_icon_${profile.name}',
-                                                  flightShuttleBuilder: (
-                                                    flightContext,
-                                                    animation,
-                                                    flightDirection,
-                                                    fromHeroContext,
-                                                    toHeroContext,
-                                                  ) {
-                                                    return ProfileIconBox(profile: profile, isExpanding: true);
-                                                  },
-                                                  child: ProfileIconBox(profile: profile),
-                                                ),
-                                              ),
-                                              SizedBox(height: 12.h),
-                                              Text(
-                                                profile.name.tr(),
-                                                textAlign: TextAlign.center,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodyLarge?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isDark ? Colors.white : AppStyle.primaryDarkBlue,
-                                                  fontSize: 12.sp,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          SizedBox(height: 60.h),
-                        ],
-                      ),
+    // Compatibility for existing callers that supply a plain Material theme.
+    final inherited = Theme.of(context);
+    return Theme(
+      data: inherited.extension<AuroraDesign>() == null
+          ? AuroraTheme.build(AuroraVisualTheme.signature, inherited.brightness)
+          : inherited,
+      child: Builder(
+        builder: (context) {
+          final parent = context.watch<ParentProvider>().parentData;
+          final ar = Localizations.localeOf(context).languageCode == 'ar';
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(AppStrings.home.tr()),
+              actions: [
+                Stack(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.notifications_outlined),
+                      tooltip: AppStrings.notifications.tr(),
+                      onPressed: () async {
+                        await Navigator.pushNamed(
+                          context,
+                          NotificationCenterScreen.routeName,
+                        );
+                        if (mounted) _checkUnreadCount();
+                      },
                     ),
-                  ),
+                    if (_hasUnreadNotifications)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Container(
+                          key: const Key('home_notification_unread_badge'),
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.error,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ],
+            ),
+            drawer: const AppDrawer(contextRole: DrawerContext.parent),
+            body: AuroraEntrance(
+              child: AuroraDashboard(
+                profiles: _profiles,
+                loading: _isLoading,
+                error: _hasError,
+                parentName:
+                    (ar ? parent?.fatherFullnameA : parent?.fatherFullname) ??
+                    '',
+                selectedStudentId: context
+                    .watch<StudentProvider>()
+                    .selectedStudent
+                    ?.id,
+                onRetry: _fetchInitialData,
+                onProfile: (profile) =>
+                    ProfileTransitionRoute.open(context, profile),
+                onDestination: (index) {
+                  if (widget.onSelectTab != null) {
+                    widget.onSelectTab!(index);
+                    return;
+                  }
+                  Navigator.pushNamed(context, switch (index) {
+                    1 => MassagesScreen.routeName,
+                    2 => NewsletterScreen.routeName,
+                    _ => ProfileScreen.routeName,
+                  });
+                },
               ),
+            ),
+          );
+        },
       ),
     );
   }

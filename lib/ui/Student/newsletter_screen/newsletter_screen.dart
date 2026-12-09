@@ -1,130 +1,169 @@
-import 'package:eism/core/managers/strings_manager.dart';
-import 'package:eism/ui/Student/newsletter_screen/pdf_viewer_screen.dart';
-import 'package:eism/ui/Student/newsletter_screen/widgets/newsletter_model.dart';
-import 'package:eism/ui/Student/newsletter_screen/widgets/newsletter_tile.dart';
-import 'package:eism/ui/widgets/app_drawer.dart';
-import 'package:eism/ui/widgets/glass/glass_app_bar.dart';
-import 'package:eism/ui/widgets/glass/glass_scaffold.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
+import 'package:flutter/material.dart';
 import '../../../core/data/api/api_client.dart';
 import '../../../core/data/repositories/parent_repository.dart';
+import '../../../core/managers/strings_manager.dart';
+import '../../widgets/app_drawer.dart';
+import '../../widgets/aurora/aurora_components.dart';
+import '../../widgets/aurora/aurora_layout.dart';
+import '../../widgets/aurora/aurora_motion.dart';
+import '../../widgets/aurora/communication_account.dart';
+import '../../widgets/aurora/communication_components.dart';
+import 'pdf_viewer_screen.dart';
+import 'widgets/newsletter_model.dart';
+import 'widgets/newsletter_tile.dart';
 
 class NewsletterScreen extends StatefulWidget {
   static const routeName = '/NewsletterScreen';
-  const NewsletterScreen({super.key});
-
+  const NewsletterScreen({super.key, this.repository});
+  final ParentRepository? repository;
   @override
   State<NewsletterScreen> createState() => _NewsletterScreenState();
 }
 
-class _NewsletterScreenState extends State<NewsletterScreen> {
-  final ParentRepository _parentRepository = ParentRepository(ApiClient());
-  List<Newsletter> _newsletters = [];
-  bool _isLoading = true;
-
+class _NewsletterScreenState extends State<NewsletterScreen>
+    with WidgetsBindingObserver {
+  late final _repository = widget.repository ?? ParentRepository(ApiClient());
+  final _scroll = ScrollController();
+  CommunicationAccount? _account;
+  List<Newsletter> _items = [];
+  bool _loading = true, _failed = false, _opening = false;
+  int _generation = 0;
   @override
   void initState() {
     super.initState();
-    _fetchNewsletters();
+    WidgetsBinding.instance.addObserver(this);
+    _fetch();
   }
 
-  Future<void> _fetchNewsletters() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
+    if (widget.repository == null) _repository.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _account?.valid != true) _fetch();
+  }
+
+  Future<void> _fetch() async {
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final account = await CommunicationAccount.capture();
+    if (!mounted || generation != _generation) return;
+    _account = account;
+    if (!account.valid) {
+      setState(() {
+        _loading = false;
+        _items = [];
+      });
+      return;
+    }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token') ?? '';
-      final data = await _parentRepository.getNewsletters(token);
-      
-      if (mounted) {
+      final items = await _repository.getNewsletters(account.token);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _items = account.valid ? items : [];
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted && generation == _generation) {
         setState(() {
-          _newsletters = data;
-          _isLoading = false;
+          _failed = true;
+          _loading = false;
         });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading newsletters: $e')),
-        );
       }
     }
   }
 
-  void _openNewsletter(Newsletter newsletter) {
-    if (newsletter.pdfUrl.isEmpty) return;
-    
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => PdfViewerScreen(
-          title: newsletter.title,
-          url: newsletter.pdfUrl,
+  Future<void> _open(Newsletter item) async {
+    if (_opening || _account?.valid != true || item.pdfUrl.isEmpty) return;
+    _opening = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PdfViewerScreen(title: item.title, url: item.pdfUrl),
         ),
-      ),
-    );
+      );
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return GlassScaffold(
-      drawer: const AppDrawer(),
-      appBar: GlassAppBar(
-        title: Text(AppStrings.schoolNewsletters.tr()),
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              setState(() => _isLoading = true);
-              _fetchNewsletters();
-            },
-          ),
-        ],
+  Widget build(BuildContext context) => CommunicationFrame(
+    title: AppStrings.schoolNewsletters.tr(),
+    drawer: const AppDrawer(),
+    actions: [
+      IconButton(
+        tooltip: 'communication.refresh'.tr(),
+        onPressed: _loading ? null : _fetch,
+        icon: const Icon(Icons.refresh),
       ),
-      body: _isLoading 
-        ? const Center(child: CircularProgressIndicator())
-        : _newsletters.isEmpty
-          ? _buildEmptyState()
+    ],
+    body: CommunicationGuard(
+      account: _account,
+      invalid: communicationInvalid(),
+      child: _loading
+          ? CommunicationState(
+              kind: AuroraStateKind.loading,
+              title: 'communication.loading'.tr(),
+            )
+          : _failed
+          ? CommunicationState(
+              kind: AuroraStateKind.error,
+              title: 'load_error'.tr(),
+              onRetry: _fetch,
+            )
           : RefreshIndicator(
-              onRefresh: _fetchNewsletters,
-              child: ListView.separated(
-                padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 120.h),
-                itemCount: _newsletters.length,
-                separatorBuilder: (context, index) => SizedBox(height: 12.h),
-                itemBuilder: (context, index) {
-                  return NewsletterTile(
-                    newsletter: _newsletters[index], 
-                    onTap: () => _openNewsletter(_newsletters[index])
-                  );
-                },
+              onRefresh: _fetch,
+              child: ListView(
+                controller: _scroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                children: [
+                  AuroraContentConstraints(
+                    maxWidth: 960,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        CommunicationHeader(
+                          title: AppStrings.schoolNewsletters.tr(),
+                          description: 'communication.news_description'.tr(),
+                          icon: Icons.newspaper_outlined,
+                        ),
+                        if (_items.isEmpty)
+                          AuroraStateView(
+                            kind: AuroraStateKind.empty,
+                            title: AppStrings.noNewsletters.tr(),
+                            message: 'communication.news_empty'.tr(),
+                          ),
+                        AuroraAdaptiveGrid(
+                          minWidth: 340,
+                          children: [
+                            for (final (i, item) in _items.indexed)
+                              AuroraEntrance(
+                                key: ValueKey((item.pdfUrl, i)),
+                                child: NewsletterTile(
+                                  newsletter: item,
+                                  onTap: () => _open(item),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.newspaper_outlined, size: 80.sp, color: Colors.grey.withAlpha(100)),
-          SizedBox(height: 16.h),
-          Text(
-            AppStrings.noNewsletters.tr(),
-            style: TextStyle(color: Colors.grey, fontSize: 16.sp),
-          ),
-        ],
-      ),
-    );
-  }
+    ),
+  );
 }
-

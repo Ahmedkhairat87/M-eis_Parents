@@ -1,136 +1,84 @@
-import 'package:eism/core/app_style.dart';
-import 'package:eism/ui/massages_screen/widgets/message_detail_dialog.dart';
-import 'package:eism/ui/massages_screen/widgets/message_model.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:eism/core/data/repositories/message_repository.dart';
+import 'package:eism/ui/widgets/aurora/communication_account.dart';
+import 'package:eism/ui/widgets/aurora/communication_components.dart';
+import 'message_detail_dialog.dart';
+import 'message_model.dart';
 
 class MessageCard extends StatefulWidget {
+  const MessageCard({
+    super.key,
+    required this.message,
+    this.onRead,
+    this.repository,
+    this.account,
+    this.readOverride = false,
+  });
   final Message message;
   final VoidCallback? onRead;
-  
-  const MessageCard({super.key, required this.message, this.onRead});
-
+  final MessageRepository? repository;
+  final CommunicationAccount? account;
+  final bool readOverride;
   @override
   State<MessageCard> createState() => _MessageCardState();
 }
 
 class _MessageCardState extends State<MessageCard> {
-  late bool _isRead;
-
+  bool _read = false, _open = false;
   @override
   void initState() {
     super.initState();
-    _isRead = widget.message.isRead;
+    _read = widget.message.isRead;
   }
 
   @override
-  void didUpdateWidget(MessageCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.isRead != widget.message.isRead) {
-      _isRead = widget.message.isRead;
-    }
+  void didUpdateWidget(MessageCard old) {
+    super.didUpdateWidget(old);
+    if (old.message != widget.message) _read = widget.message.isRead;
   }
 
-  void _showDetails(BuildContext context) async {
-    final result = await showDialog(
-      context: context,
-      builder: (context) => MessageDetailDialog(message: widget.message),
-    );
-    
-    if (result == true && !_isRead) {
-      setState(() {
-        _isRead = true;
-      });
-      widget.onRead?.call();
+  Future<void> _details() async {
+    if (_open || widget.account?.valid == false) return;
+    _open = true;
+    final account = widget.account ?? await CommunicationAccount.capture();
+    if (!mounted || !account.valid) {
+      _open = false;
+      return;
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // We only show unread indicators for Inbox messages (where isSent is false)
-    final bool showUnreadIndicator = !widget.message.isSent && !_isRead;
-
-    return Card(
-      elevation: showUnreadIndicator ? 4 : 1,
-      shadowColor: AppStyle.primaryBlue.withValues(alpha: 0.2),
-      color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12.r),
-        side: showUnreadIndicator 
-          ? BorderSide(color: AppStyle.primaryBlue.withValues(alpha: 0.5), width: 1.5)
-          : BorderSide.none,
-      ),
-      child: InkWell(
-        onTap: () => _showDetails(context),
-        borderRadius: BorderRadius.circular(12.r),
-        child: Stack(
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.all(12.w),
-              leading: CircleAvatar(
-                backgroundColor: AppStyle.primaryBlue.withAlpha(showUnreadIndicator ? 50 : 25),
-                child: Text(
-                  widget.message.sender.isNotEmpty 
-                      ? (widget.message.sender.startsWith('To: ') ? widget.message.sender.substring(4)[0] : widget.message.sender[0]) 
-                      : '?', 
-                  style: TextStyle(color: AppStyle.primaryBlue, fontWeight: FontWeight.bold)
-                ),
-              ),
-              title: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.message.sender, 
-                      style: TextStyle(
-                        fontWeight: showUnreadIndicator ? FontWeight.bold : FontWeight.normal,
-                        fontSize: 14.sp, 
-                        color: isDark ? Colors.white : Colors.black87
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    )
-                  ),
-                  Text(
-                    '${widget.message.date.day}/${widget.message.date.month}',
-                    style: TextStyle(fontSize: 12.sp, color: Colors.grey),
-                  ),
-                ],
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(height: 4.h),
-                  Text(
-                    widget.message.subject, 
-                    style: TextStyle(
-                      color: isDark ? Colors.white70 : AppStyle.primaryDarkBlue, 
-                      fontWeight: showUnreadIndicator ? FontWeight.w900 : FontWeight.w500, 
-                      fontSize: 13.sp
-                    )
-                  ),
-                  SizedBox(height: 2.h),
-                  Text(widget.message.body, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.sp, color: Colors.grey)),
-                ],
-              ),
-            ),
-            if (showUnreadIndicator)
-              Positioned(
-                top: 12.h,
-                right: 45.w,
-                child: Container(
-                  width: 10.w,
-                  height: 10.w,
-                  decoration: const BoxDecoration(
-                    color: AppStyle.primaryBlue,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
+    try {
+      final result = await showCommunicationDetail<bool>(
+        context: context,
+        builder: (_) => MessageDetailDialog(
+          message: widget.message,
+          repository: widget.repository,
+          account: account,
         ),
-      ),
-    );
+      );
+      if (mounted &&
+          account.valid &&
+          result == true &&
+          !_read &&
+          !widget.readOverride &&
+          !widget.message.isSent) {
+        setState(() => _read = true);
+        widget.onRead?.call();
+      }
+    } finally {
+      _open = false;
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => CommunicationEntry(
+    title: widget.message.subject,
+    sender: widget.message.sender,
+    preview: widget.message.body,
+    metadata: DateFormat.yMMMd(
+      Localizations.localeOf(context).toString(),
+    ).format(widget.message.date),
+    icon: widget.message.isSent ? Icons.outbox_outlined : Icons.mail_outline,
+    unread: !widget.message.isSent && !_read && !widget.readOverride,
+    onTap: _details,
+  );
 }

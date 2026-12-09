@@ -166,7 +166,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> with Si
                           SizedBox(height: 40.h),
                           Text(
                             AppStrings.selectProfile.tr(),
-                            style: theme.textTheme.headlineLarge,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           SizedBox(height: 8.h),
                           Text(

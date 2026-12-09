@@ -4,33 +4,33 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 class AppStyle {
   // ... rest of the class
-  // Common Colors - Brand Colors
-  static const Color primaryBlue = Color(0xFF1565C0); // blue.shade800
-  static const Color primaryDarkBlue = Color(0xFF0D47A1); // blue.shade900
-  static const Color lightBlueBg = Color(0xFFE3F2FD); // blue.shade50
-  
+  // Common Colors - School Logo Brand Colors
+  static const Color primaryBlue = Color(0xFF1C3977); // School Logo Navy
+  static const Color primaryDarkBlue = Color(0xFF14284B); // Deep Navy
+  static const Color lightBlueBg = Color(0xFFEAF3FC); // School Logo Sky Tint
+
   // Dark Mode Specialized Colors
-  static const Color darkPrimaryBlue = Color(0xFF42A5F5); // blue.shade400 - Brighter for dark mode
-  static const Color darkBackground = Color(0xFF121212);
-  static const Color darkSurface = Color(0xFF1E1E1E);
-  static const Color darkSurfaceElevated = Color(0xFF2C2C2C);
-  
+  static const Color darkPrimaryBlue = Color(0xFF7FB6E5); // School Logo Sky Blue
+  static const Color darkBackground = Color(0xFF0D1829);
+  static const Color darkSurface = Color(0xFF16253B);
+  static const Color darkSurfaceElevated = Color(0xFF1E324F);
+
   // Accents
-  static const Color accentGreen = Color(0xFF4CAF50);
-  static const Color accentTeal = Color(0xFF26A69A);
-  static const Color accentOrange = Color(0xFFFFA000);
+  static const Color accentGreen = Color(0xFF059669);
+  static const Color accentTeal = Color(0xFF0D9488);
+  static const Color accentOrange = Color(0xFFD97706);
   static const Color errorRed = Color(0xFFEF5350); // Lighter red for dark mode contrast
 
   // Gradient Colors
   static List<Color> lightGradient = [
-    const Color(0xFFF0F4F8), 
-    const Color(0xFFE1E8EE),
-    const Color(0xFFD1D9E1),
+    const Color(0xFFF4F8FC),
+    const Color(0xFFEBF3FB),
+    const Color(0xFFE1EDF8),
   ];
   static List<Color> darkGradient = [
-    const Color(0xFF1A1F25),
-    const Color(0xFF121417),
-    const Color(0xFF0D0F11),
+    const Color(0xFF0D1829),
+    const Color(0xFF102036),
+    const Color(0xFF16253B),
   ];
 
   //==> Light Theme Starts Here <==//
